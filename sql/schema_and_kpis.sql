@@ -131,7 +131,7 @@ SELECT
     COALESCE(s.total_cogs_cop, 0) AS total_cogs_cop,
     COALESCE(s.gross_margin_cop, 0) AS gross_margin_cop,
     COALESCE(w.waste_loss_cop, 0) AS waste_loss_cop,
-    COALESCE(s.gross_margin_cop, 0) - COALESCE(w.total_waste_loss_cop, 0) AS net_profit_after_waste_cop
+    COALESCE(s.gross_margin_cop, 0) - COALESCE(w.waste_loss_cop, 0) AS net_profit_after_waste_cop
 FROM locations l
 LEFT JOIN sales_summary s ON l.location_name = s.location_name
 LEFT JOIN waste_summary w ON l.location_name = w.location_name;

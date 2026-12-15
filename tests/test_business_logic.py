@@ -65,11 +65,11 @@ def test_fefo_batch_deduction_and_insufficient_stock(tmp_path):
     conn.commit()
 
     # Despachar 4 unidades debe consumir primero las 3 de LOT-EARLY y 1 de LOT-LATE
-    trace = consume_bodega_fefo(conn, "TestItem", "N/A", 4.0)
+    trace = consume_bodega_fefo(conn, "TestItem", "Dulces", 4.0)
     assert "LOT-EARLY (3, vto 2027-01-05)" in trace
     assert "LOT-LATE (1, vto 2027-03-01)" in trace
 
     # Intentar despachar más de lo disponible (quedan 4) debe lanzar ValueError
     with pytest.raises(ValueError):
-        consume_bodega_fefo(conn, "TestItem", "N/A", 5.0)
+        consume_bodega_fefo(conn, "TestItem", "Dulces", 5.0)
     conn.close()

@@ -7,6 +7,7 @@ on:
       - "src/**"
       - "sql/**"
       - "main.py"
+      - "requirements.txt"
 
 permissions:
   contents: write
@@ -25,7 +26,7 @@ jobs:
         run: python src/init_database.py
       - name: Smoke Test FastAPI Endpoints
         run: |
-          python -c "from fastapi.testclient import TestClient; from main import app; client = TestClient(app); r = client.get('/api/dashboard'); assert r.status_code == 200, r.text; print('FastAPI KPIs verified:', r.json()['kpis'])"
+          python -c "from main import get_dashboard_data, export_excel; data = get_dashboard_data('ALL'); assert 'kpis' in data and data['kpis']['total_revenue_cop'] > 0; resp = export_excel(); assert resp.status_code == 200; print('FastAPI KPIs verified:', data['kpis'])"
       - name: Commit SQLite database
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"

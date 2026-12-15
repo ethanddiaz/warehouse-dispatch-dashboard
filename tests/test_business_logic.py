@@ -1,10 +1,14 @@
 import os
 import sqlite3
+import sys
 from datetime import datetime
 import pytest
-from fastapi import HTTPException
 
-from main import DispatchCreate, InvoiceCreate, create_dispatch, create_invoice
+# Asegura que la raíz del repositorio esté en sys.path al ejecutar pytest
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
 from src.init_database import (
     SERVED_OZ_PER_BAG,
     SERVED_OZ_PER_BOX,
@@ -48,7 +52,6 @@ def test_fefo_batch_deduction_and_insufficient_stock(tmp_path):
 
     conn = sqlite3.connect(test_db)
     cur = conn.cursor()
-    # Insertar dos lotes nuevos de un insumo limpio para probar orden FEFO
     cur.execute(
         """INSERT INTO purchase_invoices
            (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, remaining_qty, unit_cost_cop, total_cost_cop, expiration_date)

@@ -10,25 +10,25 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.init_database import (
-    ADDON_PRICES,
     DB_PATH,
     SERVED_OZ_PER_BOX,
     SUPPLIES_CATALOG,
     calculate_sale_financials,
+    consume_bodega_fefo,
     initialize_database,
 )
 
 app = FastAPI(
-    title="Warehouse Operations, Dispatch & Granizados API",
+    title="Warehouse Operations, FEFO Dispatch & Granizados API",
     description="API REST y Dashboard Operativo para Bodega Central y Sedes (Cabecera, Cañaveral, Cuadra Play)",
-    version="1.0.0",
+    version="2.0.0",
 )
 
 
-def get_connection() -> sqlite3.Connection:
-    if not os.path.exists(DB_PATH):
-        initialize_database(force_reset=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+def get_connection(db_path: str = DB_PATH) -> sqlite3.Connection:
+    if not os.path.exists(db_path):
+        initialize_database(force_reset=True, db_path=db_path)
+    conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -42,11 +42,10 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
     pricing = pd.read_sql("SELECT size_oz, drink_type, size_volume_oz FROM product_pricing", conn)
     supplies = pd.read_sql("SELECT * FROM supplies", conn)
 
-    # Balance Bodega Central
+    # Balance Bodega Central basado en lotes FEFO vivos (remaining_qty)
     in_bodega = (
-        invoices.groupby(["supply_name", "drink_variant"], as_index=False)["purchase_qty"]
-        .sum()
-        .rename(columns={"purchase_qty": "purchased_qty"})
+        invoices.groupby(["supply_name", "drink_variant"], as_index=False)
+        .agg(purchased_qty=("purchase_qty", "sum"), stock_actual_bodega=("remaining_qty", "sum"))
     )
     out_bodega = (
         dispatches.groupby(["supply_name", "drink_variant"], as_index=False)["dispatched_purchase_qty"]
@@ -66,9 +65,7 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
         .merge(supplies[["supply_name", "purchase_unit", "min_stock_alert"]], on="supply_name", how="left")
         .fillna({"dispatched_qty": 0.0, "wasted_qty": 0.0})
     )
-    bodega_df["stock_actual_bodega"] = (
-        bodega_df["purchased_qty"] - bodega_df["dispatched_qty"] - bodega_df["wasted_qty"]
-    ).round(2)
+    bodega_df["stock_actual_bodega"] = bodega_df["stock_actual_bodega"].round(2)
 
     # Consumo por ventas en cada punto
     sales_vol = sales.merge(pricing, on=["size_oz", "drink_type"], how="left")
@@ -124,14 +121,14 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
     return bodega_df, points_df
 
 
-# ==================== MODELOS PYDANTIC (API REST) ====================
+# ==================== MODELOS PYDANTIC ====================
 class InvoiceCreate(BaseModel):
     invoice_number: str
     invoice_date: str
     buyer_location: str
     supply_name: str
     drink_variant: str = "N/A"
-    purchase_qty: int = Field(..., gt=0)
+    purchase_qty: float = Field(..., gt=0)
     bag_cost_licor: int = Field(default=50000, ge=40000, le=60000)
     expiration_date: str
 
@@ -170,14 +167,17 @@ def get_dashboard_data(location: str = "ALL"):
     profit_df = pd.read_sql("SELECT * FROM vw_location_profitability", conn)
     sales_df = pd.read_sql("SELECT * FROM sales_transactions", conn)
     invoices_df = pd.read_sql("SELECT * FROM purchase_invoices", conn)
-    waste_df = pd.read_sql("SELECT * FROM waste_shrinkage ORDER BY waste_id DESC LIMIT 20", conn)
+    dispatches_df = pd.read_sql("SELECT * FROM dispatch_movements ORDER BY movement_id DESC LIMIT 12", conn)
+    waste_df = pd.read_sql("SELECT * FROM waste_shrinkage ORDER BY waste_id DESC LIMIT 15", conn)
 
     if location != "ALL":
         profit_filtered = profit_df[profit_df["location_name"] == location]
         sales_filtered = sales_df[sales_df["location_name"] == location]
+        points_filtered = points_df[points_df["destination"] == location]
     else:
         profit_filtered = profit_df
         sales_filtered = sales_df
+        points_filtered = points_df
 
     kpis = {
         "total_revenue_cop": int(profit_filtered["total_revenue_cop"].sum()),
@@ -187,7 +187,6 @@ def get_dashboard_data(location: str = "ALL"):
         "total_drinks": int(profit_filtered["total_drinks_sold"].sum()),
     }
 
-    # Alertas de stock bajo y vencimientos <= 15 días
     alerts = []
     low_bodega = bodega_df[bodega_df["stock_actual_bodega"] <= bodega_df["min_stock_alert"]]
     for _, row in low_bodega.iterrows():
@@ -205,16 +204,17 @@ def get_dashboard_data(location: str = "ALL"):
             "message": f"Reposición en {row['destination']}: {row['supply_name']} ({row['drink_variant']}) — Saldo: {row['stock_actual_punto']} {row['purchase_unit']}",
         })
 
-    invoices_df["exp_dt"] = pd.to_datetime(invoices_df["expiration_date"])
+    active_lots = invoices_df[invoices_df["remaining_qty"] > 0].copy()
+    active_lots["exp_dt"] = pd.to_datetime(active_lots["expiration_date"])
     ref_date = pd.to_datetime("2026-12-14")
-    invoices_df["days_to_expire"] = (invoices_df["exp_dt"] - ref_date).dt.days
-    expiring = invoices_df[invoices_df["days_to_expire"] <= 15].sort_values("days_to_expire")
+    active_lots["days_to_expire"] = (active_lots["exp_dt"] - ref_date).dt.days
+    expiring = active_lots[active_lots["days_to_expire"] <= 20].sort_values("days_to_expire")
     for _, row in expiring.head(6).iterrows():
         status_lbl = "VENCIDO" if row["days_to_expire"] < 0 else f"Vence en {int(row['days_to_expire'])} días"
         alerts.append({
             "type": "expiration",
             "level": "danger" if row["days_to_expire"] < 0 else "warning",
-            "message": f"Lote {row['invoice_number']} ({row['supply_name']} - {row['buyer_location']}): {status_lbl} ({row['expiration_date']})",
+            "message": f"Lote FEFO {row['invoice_number']} ({row['supply_name']} - {row['remaining_qty']} disp.): {status_lbl} ({row['expiration_date']})",
         })
 
     size_chart = (
@@ -223,8 +223,6 @@ def get_dashboard_data(location: str = "ALL"):
         .to_dict(orient="records")
     )
 
-    recent_invoices = invoices_df.drop(columns=["exp_dt", "days_to_expire"]).sort_values("invoice_id", ascending=False).head(15)
-
     conn.close()
     return {
         "kpis": kpis,
@@ -232,7 +230,8 @@ def get_dashboard_data(location: str = "ALL"):
         "profit_by_location": profit_df.to_dict(orient="records"),
         "profit_by_size": size_chart,
         "bodega_stock": bodega_df.to_dict(orient="records"),
-        "recent_invoices": recent_invoices.to_dict(orient="records"),
+        "points_stock": points_filtered.to_dict(orient="records"),
+        "recent_dispatches": dispatches_df.to_dict(orient="records"),
         "recent_waste": waste_df.to_dict(orient="records"),
     }
 
@@ -243,26 +242,28 @@ def create_invoice(payload: InvoiceCreate):
     if payload.supply_name == "Liquido para granizados":
         final_var = "Sin Licor" if payload.drink_variant == "Sin Licor" else "Con Licor"
         bag_price = payload.bag_cost_licor if final_var == "Con Licor" else int(round(payload.bag_cost_licor * 0.70))
-        unit_cost = bag_price * 4  # 1 caja = 4 bolsas
+        unit_cost = bag_price * 4
     else:
         final_var = "N/A"
         match = [s[5] for s in SUPPLIES_CATALOG if s[0] == payload.supply_name]
         if not match:
+            conn.close()
             raise HTTPException(status_code=400, detail="Insumo no válido")
         unit_cost = match[0]
 
-    total_cost = int(payload.purchase_qty * unit_cost)
+    total_cost = int(round(payload.purchase_qty * unit_cost))
     cur = conn.cursor()
     cur.execute(
         """INSERT INTO purchase_invoices
-           (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, unit_cost_cop, total_cost_cop, expiration_date)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, remaining_qty, unit_cost_cop, total_cost_cop, expiration_date)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             payload.invoice_number,
             payload.invoice_date,
             payload.buyer_location,
             payload.supply_name,
             final_var,
+            payload.purchase_qty,
             payload.purchase_qty,
             unit_cost,
             total_cost,
@@ -278,16 +279,24 @@ def create_invoice(payload: InvoiceCreate):
 def create_dispatch(payload: DispatchCreate):
     conn = get_connection()
     final_var = payload.drink_variant if payload.supply_name == "Liquido para granizados" else "N/A"
+    try:
+        fefo_trace = consume_bodega_fefo(
+            conn, payload.supply_name, final_var, payload.dispatched_purchase_qty
+        )
+    except ValueError as exc:
+        conn.close()
+        raise HTTPException(status_code=400, detail=str(exc))
+
     cur = conn.cursor()
     cur.execute(
         """INSERT INTO dispatch_movements
-           (movement_date, origin, destination, supply_name, drink_variant, dispatched_purchase_qty, status)
-           VALUES (?, 'Bodega Central', ?, ?, ?, ?, 'Entregado')""",
-        (payload.movement_date, payload.destination, payload.supply_name, final_var, payload.dispatched_purchase_qty),
+           (movement_date, origin, destination, supply_name, drink_variant, dispatched_purchase_qty, source_invoices_trace, status)
+           VALUES (?, 'Bodega Central', ?, ?, ?, ?, ?, 'Entregado')""",
+        (payload.movement_date, payload.destination, payload.supply_name, final_var, payload.dispatched_purchase_qty, fefo_trace),
     )
     conn.commit()
     conn.close()
-    return {"status": "ok"}
+    return {"status": "ok", "fefo_trace": fefo_trace}
 
 
 @app.post("/api/sales")
@@ -340,8 +349,20 @@ def create_waste(payload: WasteCreate):
     else:
         match = [s[5] for s in SUPPLIES_CATALOG if s[0] == payload.supply_name]
         if not match:
+            conn.close()
             raise HTTPException(status_code=400, detail="Insumo no válido")
         unit_c = match[0]
+
+    reason_text = payload.reason
+    if payload.location_name == "Bodega Central":
+        try:
+            fefo_trace = consume_bodega_fefo(
+                conn, payload.supply_name, final_var, payload.removed_purchase_qty
+            )
+            reason_text = f"{payload.reason} [FEFO: {fefo_trace}]"
+        except ValueError as exc:
+            conn.close()
+            raise HTTPException(status_code=400, detail=str(exc))
 
     total_loss = int(round(payload.removed_purchase_qty * unit_c))
     cur = conn.cursor()
@@ -357,12 +378,12 @@ def create_waste(payload: WasteCreate):
             payload.removed_purchase_qty,
             unit_c,
             total_loss,
-            payload.reason,
+            reason_text,
         ),
     )
     conn.commit()
     conn.close()
-    return {"status": "ok", "total_loss_cop": total_loss}
+    return {"status": "ok", "total_loss_cop": total_loss, "reason": reason_text}
 
 
 @app.get("/api/export-excel")
@@ -370,7 +391,8 @@ def export_excel():
     conn = get_connection()
     bodega_df, points_df = compute_inventory_balances(conn)
     profit_df = pd.read_sql("SELECT * FROM vw_location_profitability", conn)
-    invoices_df = pd.read_sql("SELECT * FROM purchase_invoices ORDER BY invoice_date DESC", conn)
+    invoices_df = pd.read_sql("SELECT * FROM purchase_invoices ORDER BY expiration_date ASC", conn)
+    dispatches_df = pd.read_sql("SELECT * FROM dispatch_movements ORDER BY movement_id DESC", conn)
     waste_df = pd.read_sql("SELECT * FROM waste_shrinkage ORDER BY waste_date DESC", conn)
     conn.close()
 
@@ -379,18 +401,19 @@ def export_excel():
         profit_df.to_excel(writer, sheet_name="Rentabilidad_Sedes", index=False)
         bodega_df.to_excel(writer, sheet_name="Stock_Bodega_Central", index=False)
         points_df.to_excel(writer, sheet_name="Stock_Puntos_Venta", index=False)
-        invoices_df.to_excel(writer, sheet_name="Facturas_Entrada", index=False)
+        invoices_df.to_excel(writer, sheet_name="Lotes_FEFO_Facturas", index=False)
+        dispatches_df.to_excel(writer, sheet_name="Despachos_Trazabilidad", index=False)
         waste_df.to_excel(writer, sheet_name="Mermas_Vencimientos", index=False)
     output.seek(0)
 
     return StreamingResponse(
         output,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": "attachment; filename=warehouse_dispatch_report.xlsx"},
+        headers={"Content-Disposition": "attachment; filename=warehouse_dispatch_fefo_report.xlsx"},
     )
 
 
-# ==================== FRONTEND WEB (HTML + TAILWIND + CHART.JS) ====================
+# ==================== FRONTEND WEB ====================
 @app.get("/", response_class=HTMLResponse)
 def serve_frontend():
     return """<!DOCTYPE html>
@@ -398,15 +421,15 @@ def serve_frontend():
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Warehouse Operations & Dispatch Dashboard (FastAPI)</title>
+  <title>Warehouse Operations & FEFO Dispatch Dashboard</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-800 font-sans">
   <header class="bg-[#0F2942] text-white px-6 py-4 shadow-md flex flex-wrap justify-between items-center gap-4">
     <div>
-      <h1 class="text-xl font-bold tracking-tight">📦 Warehouse Operations, Dispatch & Granizados BI</h1>
-      <p class="text-xs text-teal-300">FastAPI + SQLite Relacional | Bodega Central → Cabecera · Cañaveral · Cuadra Play</p>
+      <h1 class="text-xl font-bold tracking-tight">📦 Warehouse Operations, FEFO Dispatch & Granizados BI</h1>
+      <p class="text-xs text-teal-300">FastAPI + SQLite FEFO | Bodega Central → Cabecera · Cañaveral · Cuadra Play</p>
     </div>
     <div class="flex items-center gap-3">
       <select id="locFilter" onchange="loadDashboard()" class="bg-slate-800 text-white text-sm rounded px-3 py-2 border border-slate-600">
@@ -416,7 +439,7 @@ def serve_frontend():
         <option value="Cuadra Play">Cuadra Play (111 cajas/mes)</option>
       </select>
       <a href="/api/export-excel" class="bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold px-4 py-2 rounded shadow">
-        📥 Exportar Excel
+        📥 Exportar Excel (6 Hojas)
       </a>
       <a href="/docs" target="_blank" class="bg-slate-700 hover:bg-slate-600 text-xs px-3 py-2 rounded">
         Swagger API
@@ -451,7 +474,7 @@ def serve_frontend():
 
     <!-- Alertas -->
     <section class="bg-white p-4 rounded-lg shadow-sm">
-      <h2 class="text-sm font-bold uppercase text-slate-600 mb-3">🚨 Centro de Alertas Activas (Stock Mínimo y Vencimientos)</h2>
+      <h2 class="text-sm font-bold uppercase text-slate-600 mb-3">🚨 Centro de Alertas Activas (Stock Mínimo y Lotes FEFO Próximos a Vencer)</h2>
       <div id="alertsBox" class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs"></div>
     </section>
 
@@ -498,7 +521,7 @@ def serve_frontend():
         </button>
       </div>
 
-      <!-- 2. Despachos y Ventas -->
+      <!-- 2. Ventas y Despachos FEFO -->
       <div class="bg-white p-5 rounded-lg shadow-sm space-y-3">
         <h3 class="font-bold text-teal-700 border-b pb-2">🍹 2. Venta en Punto (Promo 2x L-M-X)</h3>
         <div class="grid grid-cols-2 gap-2">
@@ -528,14 +551,17 @@ def serve_frontend():
           Registrar Venta
         </button>
 
-        <h4 class="font-bold text-xs uppercase text-slate-500 pt-2 border-t">🚚 Despacho Rápido Bodega → Punto</h4>
-        <div class="grid grid-cols-3 gap-1">
+        <h4 class="font-bold text-xs uppercase text-slate-500 pt-2 border-t">🚚 Despacho FEFO Bodega → Punto</h4>
+        <div class="grid grid-cols-2 gap-1">
           <select id="dispDest" class="border rounded px-1 py-1 text-xs"><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select>
-          <select id="dispSup" class="border rounded px-1 py-1 text-xs"><option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option><option>Candys</option></select>
-          <input id="dispQty" type="number" value="5" min="1" class="border rounded px-1 py-1 text-xs" />
+          <select id="dispSup" class="border rounded px-1 py-1 text-xs"><option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option></select>
+        </div>
+        <div class="grid grid-cols-2 gap-1">
+          <select id="dispVar" class="border rounded px-1 py-1 text-xs"><option>Con Licor</option><option>Sin Licor</option><option>N/A</option></select>
+          <input id="dispQty" type="number" value="2" min="1" class="border rounded px-1 py-1 text-xs" />
         </div>
         <button onclick="submitDispatch()" class="w-full bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold py-1.5 rounded">
-          Enviar desde Bodega Central
+          Enviar con Trazabilidad FEFO
         </button>
       </div>
 
@@ -567,18 +593,33 @@ def serve_frontend():
       </div>
     </section>
 
-    <!-- Tabla Stock Bodega Central -->
-    <section class="bg-white p-5 rounded-lg shadow-sm overflow-x-auto">
-      <h3 class="font-bold text-slate-800 mb-3">📋 Inventario Consolidado en Bodega Central</h3>
-      <table class="w-full text-left text-xs border-collapse">
-        <thead>
-          <tr class="bg-slate-100 text-slate-600 uppercase">
-            <th class="p-2">Insumo</th><th class="p-2">Variante</th><th class="p-2">Presentación</th>
-            <th class="p-2">Comprado</th><th class="p-2">Despachado</th><th class="p-2">Merma</th><th class="p-2">Stock Actual</th>
-          </tr>
-        </thead>
-        <tbody id="bodegaTable" class="divide-y"></tbody>
-      </table>
+    <!-- Tablas de Inventario -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-white p-5 rounded-lg shadow-sm overflow-x-auto">
+        <h3 class="font-bold text-slate-800 mb-3">📋 Inventario Bodega Central (Saldos FEFO)</h3>
+        <table class="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr class="bg-slate-100 text-slate-600 uppercase">
+              <th class="p-2">Insumo</th><th class="p-2">Variante</th><th class="p-2">Comprado</th>
+              <th class="p-2">Despachado</th><th class="p-2">Merma</th><th class="p-2">Disponible</th>
+            </tr>
+          </thead>
+          <tbody id="bodegaTable" class="divide-y"></tbody>
+        </table>
+      </div>
+
+      <div class="bg-white p-5 rounded-lg shadow-sm overflow-x-auto">
+        <h3 class="font-bold text-slate-800 mb-3">🚚 Últimos Despachos y Lotes FEFO Descontados</h3>
+        <table class="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr class="bg-slate-100 text-slate-600 uppercase">
+              <th class="p-2">Fecha</th><th class="p-2">Destino</th><th class="p-2">Insumo</th>
+              <th class="p-2">Cant.</th><th class="p-2">Trazabilidad Lote FEFO</th>
+            </tr>
+          </thead>
+          <tbody id="dispatchTable" class="divide-y"></tbody>
+        </table>
+      </div>
     </section>
   </main>
 
@@ -606,11 +647,20 @@ def serve_frontend():
         <tr>
           <td class="p-2 font-semibold">${r.supply_name}</td>
           <td class="p-2">${r.drink_variant}</td>
-          <td class="p-2">${r.purchase_unit}</td>
           <td class="p-2">${r.purchased_qty}</td>
           <td class="p-2">${r.dispatched_qty}</td>
           <td class="p-2 text-rose-600">${r.wasted_qty}</td>
           <td class="p-2 font-bold text-teal-700">${r.stock_actual_bodega}</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('dispatchTable').innerHTML = data.recent_dispatches.map(d => `
+        <tr>
+          <td class="p-2">${d.movement_date}</td>
+          <td class="p-2 font-semibold">${d.destination}</td>
+          <td class="p-2">${d.supply_name} (${d.drink_variant})</td>
+          <td class="p-2 font-bold">${d.dispatched_purchase_qty}</td>
+          <td class="p-2 text-slate-600">${d.source_invoices_trace || '-'}</td>
         </tr>
       `).join('');
 
@@ -643,6 +693,16 @@ def serve_frontend():
       });
     }
 
+    async function handleApiResponse(res, successFormatter) {
+      const out = await res.json();
+      if (!res.ok) {
+        alert('❌ Error: ' + (out.detail || 'Operación rechazada'));
+        return;
+      }
+      alert(successFormatter(out));
+      loadDashboard();
+    }
+
     async function submitInvoice() {
       const payload = {
         invoice_number: document.getElementById('invNum').value || 'FAC-' + Date.now(),
@@ -650,14 +710,12 @@ def serve_frontend():
         buyer_location: document.getElementById('invBuyer').value,
         supply_name: document.getElementById('invSupply').value,
         drink_variant: document.getElementById('invVar').value,
-        purchase_qty: parseInt(document.getElementById('invQty').value),
+        purchase_qty: parseFloat(document.getElementById('invQty').value),
         bag_cost_licor: parseInt(document.getElementById('invBagCost').value),
         expiration_date: document.getElementById('invExp').value
       };
       const res = await fetch('/api/invoices', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
-      const out = await res.json();
-      alert('Factura guardada. Total: ' + fmtCOP(out.total_cost_cop));
-      loadDashboard();
+      await handleApiResponse(res, out => '✅ Factura guardada. Total: ' + fmtCOP(out.total_cost_cop));
     }
 
     async function submitSale() {
@@ -670,9 +728,7 @@ def serve_frontend():
         addon_name: document.getElementById('saleAddon').value
       };
       const res = await fetch('/api/sales', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
-      const out = await res.json();
-      alert(`Venta registrada${out.promo_applied ? ' (Promo 2x L-M-X)' : ''}. Ganancia neta: ${fmtCOP(out.net_profit_cop)}`);
-      loadDashboard();
+      await handleApiResponse(res, out => `✅ Venta registrada${out.promo_applied ? ' (Promo 2x L-M-X)' : ''}. Ganancia neta: ${fmtCOP(out.net_profit_cop)}`);
     }
 
     async function submitDispatch() {
@@ -680,12 +736,11 @@ def serve_frontend():
         movement_date: document.getElementById('saleDate').value,
         destination: document.getElementById('dispDest').value,
         supply_name: document.getElementById('dispSup').value,
-        drink_variant: 'Con Licor',
+        drink_variant: document.getElementById('dispVar').value,
         dispatched_purchase_qty: parseFloat(document.getElementById('dispQty').value)
       };
-      await fetch('/api/dispatches', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
-      alert('Despacho registrado desde Bodega Central.');
-      loadDashboard();
+      const res = await fetch('/api/dispatches', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+      await handleApiResponse(res, out => '✅ Despacho FEFO exitoso. Lotes descontados: ' + out.fefo_trace);
     }
 
     async function submitWaste() {
@@ -698,9 +753,7 @@ def serve_frontend():
         reason: document.getElementById('wasteReason').value
       };
       const res = await fetch('/api/waste', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
-      const out = await res.json();
-      alert('Baja registrada. Pérdida: ' + fmtCOP(out.total_loss_cop));
-      loadDashboard();
+      await handleApiResponse(res, out => '✅ Baja registrada. Pérdida: ' + fmtCOP(out.total_loss_cop));
     }
 
     loadDashboard();

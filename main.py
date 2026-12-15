@@ -421,7 +421,7 @@ def serve_frontend():
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Granizados Ops & FEFO Warehouse BI</title>
+  <title>Granizados ERP · Warehouse & FEFO Logistics</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -433,7 +433,7 @@ def serve_frontend():
         extend: {
           fontFamily: { sans: ['Inter', 'sans-serif'] },
           colors: {
-            navy: { 900: '#09192B', 800: '#0F2942', 700: '#163B5E' },
+            navy: { 950: '#06111E', 900: '#09192B', 800: '#0F2942', 700: '#163B5E' },
             brand: { 500: '#0D9488', 600: '#0F766E' }
           }
         }
@@ -441,356 +441,448 @@ def serve_frontend():
     }
   </script>
   <style>
-    body { background-color: #F4F7FA; }
-    .glass-card { background: #FFFFFF; border: 1px solid #E2E8F0; box-shadow: 0 1px 3px rgba(15, 41, 66, 0.04), 0 4px 12px rgba(15, 41, 66, 0.02); }
-    .tab-active { border-bottom: 2px solid #0D9488; color: #0F2942; font-weight: 700; }
-    .tab-inactive { color: #64748B; font-weight: 500; }
-    .tab-inactive:hover { color: #0F2942; }
+    body { background-color: #F1F5F9; }
+    .card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 0.85rem; box-shadow: 0 1px 2px rgba(15, 41, 66, 0.04); }
+    .nav-btn.active { background-color: rgba(13, 148, 136, 0.16); color: #5EEAD4; border-left: 3px solid #14B8A6; }
+    .nav-btn { color: #94A3B8; border-left: 3px solid transparent; }
+    .nav-btn:hover { background-color: rgba(255, 255, 255, 0.05); color: #F8FAFC; }
   </style>
 </head>
-<body class="text-slate-800 antialiased">
+<body class="text-slate-800 antialiased flex min-h-screen">
 
   <!-- Toast Notification -->
-  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden transform transition-all duration-300 max-w-md rounded-xl shadow-xl border px-4 py-3 text-sm font-medium flex items-center gap-3"></div>
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-md rounded-xl shadow-2xl border px-4 py-3 text-xs font-semibold flex items-center gap-2.5"></div>
 
-  <!-- Top Navbar -->
-  <header class="bg-gradient-to-r from-navy-900 via-navy-800 to-navy-700 text-white sticky top-0 z-40 shadow-lg">
-    <div class="max-w-7xl mx-auto px-6 py-4 flex flex-wrap justify-between items-center gap-4">
-      <div class="flex items-center gap-3.5">
-        <div class="h-10 w-10 rounded-xl bg-teal-500/20 border border-teal-400/30 flex items-center justify-center text-teal-300 font-extrabold text-lg">
+  <!-- Sidebar Navigation -->
+  <aside class="w-64 bg-navy-950 text-white flex-shrink-0 hidden md:flex flex-col justify-between sticky top-0 h-screen">
+    <div>
+      <div class="p-6 border-b border-white/10 flex items-center gap-3">
+        <div class="h-9 w-9 rounded-lg bg-teal-500 flex items-center justify-center text-navy-950 font-black text-lg shadow">
           G
         </div>
         <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-lg font-bold tracking-tight">Granizados Warehouse & FEFO Control</h1>
-            <span class="text-[10px] uppercase tracking-wider font-semibold bg-teal-500/20 text-teal-300 border border-teal-400/30 px-2 py-0.5 rounded-full">v2.0 Live</span>
-          </div>
-          <p class="text-xs text-slate-300">Bodega Central · Cabecera · Cañaveral · Cuadra Play</p>
+          <span class="font-bold text-sm tracking-tight block">Granizados ERP</span>
+          <span class="text-[11px] text-teal-400 font-medium">Logística & FEFO BI</span>
         </div>
+      </div>
+
+      <nav class="p-3 space-y-1 text-xs font-medium mt-2">
+        <p class="px-3 pt-2 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-bold">Analítica</p>
+        <button onclick="switchView('overview', this)" class="nav-btn active w-full text-left px-3 py-2.5 rounded-r-lg flex items-center gap-2.5 transition">
+          <span>📊</span> Resumen Ejecutivo
+        </button>
+        <button onclick="switchView('inventory', this)" class="nav-btn w-full text-left px-3 py-2.5 rounded-r-lg flex items-center gap-2.5 transition">
+          <span>📦</span> Inventario & Trazabilidad FEFO
+        </button>
+
+        <p class="px-3 pt-4 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-bold">Operaciones</p>
+        <button onclick="switchView('pos', this)" class="nav-btn w-full text-left px-3 py-2.5 rounded-r-lg flex items-center gap-2.5 transition">
+          <span>🍹</span> Punto de Venta (Promo L-M-X)
+        </button>
+        <button onclick="switchView('warehouse', this)" class="nav-btn w-full text-left px-3 py-2.5 rounded-r-lg flex items-center gap-2.5 transition">
+          <span>🚚</span> Bodega, Facturas & Despachos
+        </button>
+        <button onclick="switchView('waste', this)" class="nav-btn w-full text-left px-3 py-2.5 rounded-r-lg flex items-center gap-2.5 transition">
+          <span>⚠️</span> Mermas & Vencimientos
+        </button>
+      </nav>
+    </div>
+
+    <div class="p-4 border-t border-white/10 space-y-2.5">
+      <div class="bg-navy-900 rounded-lg p-3 text-[11px]">
+        <div class="flex items-center justify-between text-slate-400 mb-1">
+          <span>Motor SQLite</span>
+          <span class="text-emerald-400 font-semibold">● Online</span>
+        </div>
+        <p class="text-slate-300">3 Sedes activas · FEFO activo</p>
+      </div>
+      <a href="/docs" target="_blank" class="block text-center bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-semibold py-2 rounded-lg transition">
+        Explorar API REST (/docs)
+      </a>
+    </div>
+  </aside>
+
+  <!-- Main Content Shell -->
+  <div class="flex-1 flex flex-col min-w-0">
+
+    <!-- Top Header -->
+    <header class="bg-white border-b border-slate-200 px-6 py-3.5 sticky top-0 z-30 flex flex-wrap justify-between items-center gap-4">
+      <div>
+        <h1 id="pageTitle" class="text-base font-bold text-slate-900">Resumen Ejecutivo & Rentabilidad</h1>
+        <p class="text-xs text-slate-500">Operación Centralizada · Cabecera, Cañaveral y Cuadra Play</p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5">
-        <div class="relative">
-          <select id="locFilter" onchange="loadDashboard()" class="bg-navy-900/80 hover:bg-navy-900 text-white text-xs font-medium rounded-lg pl-3 pr-8 py-2.5 border border-slate-600/80 focus:outline-none focus:border-teal-400">
-            <option value="ALL">Todas las Sedes (Consolidado)</option>
-            <option value="Cabecera">Sede Cabecera (Cupo: 110 cajas)</option>
-            <option value="Cañaveral">Sede Cañaveral (Cupo: 109 cajas)</option>
-            <option value="Cuadra Play">Sede Cuadra Play (Cupo: 111 cajas)</option>
-          </select>
-        </div>
-        <a href="/api/export-excel" class="bg-teal-600 hover:bg-teal-500 transition text-white text-xs font-semibold px-4 py-2.5 rounded-lg shadow-sm flex items-center gap-1.5">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-          Exportar Excel
-        </a>
-        <a href="/docs" target="_blank" class="bg-white/10 hover:bg-white/20 transition text-slate-200 text-xs font-medium px-3.5 py-2.5 rounded-lg border border-white/10">
-          API Docs
+        <!-- Mobile Nav -->
+        <select onchange="switchView(this.value)" class="md:hidden border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white font-semibold">
+          <option value="overview">📊 Resumen</option>
+          <option value="inventory">📦 Inventario FEFO</option>
+          <option value="pos">🍹 Ventas POS</option>
+          <option value="warehouse">🚚 Bodega y Facturas</option>
+          <option value="waste">⚠️ Mermas</option>
+        </select>
+
+        <select id="locFilter" onchange="loadDashboard()" class="bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg px-3 py-2 border border-slate-300 focus:outline-none focus:border-teal-600">
+          <option value="ALL">Todas las Sedes (Consolidado)</option>
+          <option value="Cabecera">Cabecera (110 cajas/mes)</option>
+          <option value="Cañaveral">Cañaveral (109 cajas/mes)</option>
+          <option value="Cuadra Play">Cuadra Play (111 cajas/mes)</option>
+        </select>
+
+        <a href="/api/export-excel" class="bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm flex items-center gap-1.5 transition">
+          <span>📥</span> Exportar Reporte (.xlsx)
         </a>
       </div>
-    </div>
-  </header>
+    </header>
 
-  <main class="max-w-7xl mx-auto px-6 py-7 space-y-7">
+    <!-- Main Dynamic Workspace -->
+    <main class="p-6 max-w-7xl w-full mx-auto space-y-6">
 
-    <!-- KPI Cards -->
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-      <div class="glass-card rounded-xl p-5 relative overflow-hidden">
-        <div class="flex justify-between items-start">
+      <!-- KPI Strip (Visible in all views) -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="card p-4">
           <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Ingresos Brutos</p>
-          <span class="p-1.5 rounded-lg bg-slate-100 text-navy-800 text-xs font-bold">$</span>
+          <p id="kpiRev" class="text-xl font-extrabold text-slate-900 mt-1.5">$0</p>
+          <span class="text-[11px] text-slate-400">Facturación acumulada</span>
         </div>
-        <p id="kpiRev" class="text-xl font-extrabold text-slate-900 mt-2">$0</p>
-        <p class="text-[11px] text-slate-400 mt-1">Ventas + adiciones</p>
-      </div>
-
-      <div class="glass-card rounded-xl p-5 relative overflow-hidden">
-        <div class="flex justify-between items-start">
+        <div class="card p-4">
           <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Costo Insumos (COGS)</p>
-          <span class="p-1.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold">BOM</span>
+          <p id="kpiCogs" class="text-xl font-extrabold text-slate-700 mt-1.5">$0</p>
+          <span class="text-[11px] text-slate-400">Líquido + recetas BOM</span>
         </div>
-        <p id="kpiCogs" class="text-xl font-extrabold text-slate-700 mt-2">$0</p>
-        <p class="text-[11px] text-slate-400 mt-1">Líquido + receta toppings</p>
-      </div>
-
-      <div class="glass-card rounded-xl p-5 relative overflow-hidden">
-        <div class="flex justify-between items-start">
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Mermas & Vencimientos</p>
-          <span class="p-1.5 rounded-lg bg-rose-50 text-rose-600 text-xs font-bold">!</span>
+        <div class="card p-4">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pérdidas Mermas</p>
+          <p id="kpiWaste" class="text-xl font-extrabold text-rose-600 mt-1.5">$0</p>
+          <span class="text-[11px] text-rose-400">Vencimientos y daños</span>
         </div>
-        <p id="kpiWaste" class="text-xl font-extrabold text-rose-600 mt-2">$0</p>
-        <p class="text-[11px] text-rose-400 mt-1">Descontado de utilidad</p>
-      </div>
-
-      <div class="glass-card rounded-xl p-5 relative overflow-hidden ring-1 ring-teal-500/20 bg-gradient-to-br from-white to-teal-50/30">
-        <div class="flex justify-between items-start">
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-teal-700">Ganancia Neta Real</p>
-          <span id="kpiMarginBadge" class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-[10px] font-bold">0%</span>
+        <div class="card p-4 border-teal-500/40 bg-gradient-to-br from-white to-teal-50/40">
+          <div class="flex justify-between items-center">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-teal-700">Utilidad Neta Real</p>
+            <span id="kpiMarginBadge" class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-[10px] font-bold">0%</span>
+          </div>
+          <p id="kpiNet" class="text-xl font-extrabold text-teal-700 mt-1.5">$0</p>
+          <span class="text-[11px] text-teal-600">Post-mermas y promos</span>
         </div>
-        <p id="kpiNet" class="text-xl font-extrabold text-teal-700 mt-2">$0</p>
-        <p class="text-[11px] text-teal-600/80 mt-1">Margen neto post-merma</p>
-      </div>
-
-      <div class="glass-card rounded-xl p-5 relative overflow-hidden">
-        <div class="flex justify-between items-start">
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Vasos Servidos</p>
-          <span class="p-1.5 rounded-lg bg-sky-50 text-sky-600 text-xs font-bold">OZ</span>
+        <div class="card p-4">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Vasos Vendidos</p>
+          <p id="kpiDrinks" class="text-xl font-extrabold text-sky-700 mt-1.5">0</p>
+          <span class="text-[11px] text-slate-400">Unidades (8oz a 32oz)</span>
         </div>
-        <p id="kpiDrinks" class="text-xl font-extrabold text-sky-700 mt-2">0</p>
-        <p class="text-[11px] text-slate-400 mt-1">Unidades totales (8oz–32oz)</p>
-      </div>
-    </section>
+      </section>
 
-    <!-- Alerts & Branch Quotas -->
-    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <div class="lg:col-span-2 glass-card rounded-xl p-5">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Alertas Operativas (Stock Mínimo & Lotes FEFO)</h2>
-          <span id="alertCounter" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">0 alertas</span>
-        </div>
-        <div id="alertsBox" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs max-h-48 overflow-y-auto pr-1"></div>
-      </div>
+      <!-- VIEW 1: OVERVIEW -->
+      <div id="view-overview" class="space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 card p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Alertas Operativas (Stock Crítico y Lotes FEFO)</h2>
+              <span id="alertCounter" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">0</span>
+            </div>
+            <div id="alertsBox" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs max-h-48 overflow-y-auto pr-1"></div>
+          </div>
 
-      <div class="glass-card rounded-xl p-5 flex flex-col justify-between">
-        <div>
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Cupos Mensuales de Líquido</h2>
-          <div id="quotasBox" class="space-y-3 text-xs"></div>
-        </div>
-        <p class="text-[11px] text-slate-400 mt-3 pt-2 border-t border-slate-100">Rendimiento: 1 caja (4×6L) = 892.69 oz servidas (+10% expansión).</p>
-      </div>
-    </section>
-
-    <!-- Analytics Charts -->
-    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <div class="glass-card rounded-xl p-5">
-        <div class="flex items-center justify-between mb-4">
-          <div>
-            <h3 class="text-sm font-bold text-slate-800">Desempeño Financiero por Sede</h3>
-            <p class="text-xs text-slate-400">Comparativa de ingresos brutos vs ganancia neta real (COP)</p>
+          <div class="card p-5 flex flex-col justify-between">
+            <div>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Cupos Mensuales Asignados</h2>
+              <div id="quotasBox" class="space-y-3.5 text-xs"></div>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-4 pt-2 border-t border-slate-100">Rendimiento estándar: 1 caja (4×6L) = 892.69 oz servidas (+10% expansión).</p>
           </div>
         </div>
-        <canvas id="chartLocations" height="155"></canvas>
-      </div>
 
-      <div class="glass-card rounded-xl p-5">
-        <div class="flex items-center justify-between mb-4">
-          <div>
-            <h3 class="text-sm font-bold text-slate-800">Rentabilidad por Formato de Vaso</h3>
-            <p class="text-xs text-slate-400">Con Licor (incluye Promo 2x L-M-X) vs Sin Licor (-30% costo base)</p>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="card p-5">
+            <h3 class="text-sm font-bold text-slate-800">Ingresos vs Utilidad Neta por Sede (COP)</h3>
+            <p class="text-xs text-slate-400 mb-4">Comparativa financiera consolidada</p>
+            <canvas id="chartLocations" height="160"></canvas>
+          </div>
+          <div class="card p-5">
+            <h3 class="text-sm font-bold text-slate-800">Utilidad Neta por Tamaño y Variante</h3>
+            <p class="text-xs text-slate-400 mb-4">Con Licor (incluye Promo 2x L-M-X) vs Sin Licor</p>
+            <canvas id="chartSizes" height="160"></canvas>
           </div>
         </div>
-        <canvas id="chartSizes" height="155"></canvas>
       </div>
-    </section>
 
-    <!-- Operational Forms -->
-    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <!-- 1. Facturas -->
-      <div class="glass-card rounded-xl p-5 space-y-3.5">
-        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h3 class="text-sm font-bold text-navy-800">1. Ingreso Manual de Factura</h3>
-          <span class="text-[10px] font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded">Entrada Bodega</span>
-        </div>
-        <div>
-          <label class="block text-[11px] font-medium text-slate-500 mb-1">Número de Factura</label>
-          <input id="invNum" type="text" placeholder="Ej. FAC-3050" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-teal-500" />
-        </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="block text-[11px] font-medium text-slate-500 mb-1">Fecha</label>
-            <input id="invDate" type="date" value="2026-12-15" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
+      <!-- VIEW 2: INVENTORY & FEFO -->
+      <div id="view-inventory" class="hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="card p-5 overflow-x-auto">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-bold text-slate-800">Saldos Vivos en Bodega Central (FEFO)</h3>
+              <span class="text-[11px] text-slate-400">Cajas / Paquetes</span>
+            </div>
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-[11px] text-slate-400 uppercase">
+                  <th class="py-2.5 px-2">Insumo</th>
+                  <th class="py-2.5 px-2">Variante</th>
+                  <th class="py-2.5 px-2 text-right">Entradas</th>
+                  <th class="py-2.5 px-2 text-right">Salidas</th>
+                  <th class="py-2.5 px-2 text-right">Disponible</th>
+                </tr>
+              </thead>
+              <tbody id="bodegaTable" class="divide-y divide-slate-100"></tbody>
+            </table>
           </div>
-          <div>
-            <label class="block text-[11px] font-medium text-slate-500 mb-1">Sede Financiadora</label>
-            <select id="invBuyer" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+
+          <div class="card p-5 overflow-x-auto">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-bold text-slate-800">Inventario Disponible en Puntos de Venta</h3>
+              <span class="text-[11px] text-slate-400">Descontando ventas BOM</span>
+            </div>
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-[11px] text-slate-400 uppercase">
+                  <th class="py-2.5 px-2">Sede</th>
+                  <th class="py-2.5 px-2">Insumo</th>
+                  <th class="py-2.5 px-2">Variante</th>
+                  <th class="py-2.5 px-2 text-right">Saldo Punto</th>
+                </tr>
+              </thead>
+              <tbody id="pointsTable" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card p-5 overflow-x-auto">
+          <h3 class="text-sm font-bold text-slate-800 mb-3">Bitácora de Despachos & Trazabilidad FEFO</h3>
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] text-slate-400 uppercase">
+                <th class="py-2.5 px-2">Fecha</th>
+                <th class="py-2.5 px-2">Destino</th>
+                <th class="py-2.5 px-2">Insumo</th>
+                <th class="py-2.5 px-2 text-right">Cantidad</th>
+                <th class="py-2.5 px-2">Lotes FEFO Descontados</th>
+              </tr>
+            </thead>
+            <tbody id="dispatchTable" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- VIEW 3: POS SALES -->
+      <div id="view-pos" class="hidden grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="card p-6 space-y-4">
+          <div class="border-b border-slate-100 pb-3">
+            <h3 class="text-sm font-bold text-teal-700">Registrar Venta en Punto</h3>
+            <p class="text-xs text-slate-400">Aplica tarifa 2x L-M-X y descuenta receta BOM</p>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-medium text-slate-500 mb-1">Fecha</label>
+              <input id="saleDate" type="date" value="2026-12-15" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-500 mb-1">Sede</label>
+              <select id="saleLoc" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+                <option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-medium text-slate-500 mb-1">Tamaño Vaso</label>
+              <select id="saleSize" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+                <option>8oz</option><option>12oz</option><option selected>16oz</option>
+                <option>20oz</option><option>24oz</option><option>32oz</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-500 mb-1">Variante</label>
+              <select id="saleType" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+                <option>Con Licor</option><option>Sin Licor</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-medium text-slate-500 mb-1">Cantidad Vasos</label>
+              <input id="saleUnits" type="number" value="2" min="1" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-500 mb-1">Adición Extra</label>
+              <select id="saleAddon" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+                <option value="">Ninguna</option>
+                <option>3 Gomas Extra</option><option>1 Candy Extra</option><option>1 Bandera Extra</option>
+                <option>1 Sandia Extra</option><option>1 Bombon Extra</option><option>1 Cucharada Perlas Extra</option>
+              </select>
+            </div>
+          </div>
+          <button onclick="submitSale()" class="w-full bg-teal-600 hover:bg-teal-700 transition text-white text-xs font-semibold py-2.5 rounded-lg shadow-sm">
+            Confirmar Venta
+          </button>
+        </div>
+
+        <div class="lg:col-span-2 card p-6">
+          <h3 class="text-sm font-bold text-slate-800 mb-1">Tabla de Precios & Reglas Comerciales Vigentes</h3>
+          <p class="text-xs text-slate-400 mb-4">Promoción 2x válida Lunes, Martes y Miércoles exclusivamente en presentación Con Licor.</p>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-y border-slate-200 text-slate-500 uppercase text-[11px]">
+                  <th class="py-2.5 px-3">Tamaño</th>
+                  <th class="py-2.5 px-3">Con Licor (Unidad)</th>
+                  <th class="py-2.5 px-3 text-teal-700">Promo 2x L-M-X (Pareja)</th>
+                  <th class="py-2.5 px-3">Sin Licor (Unidad)</th>
+                  <th class="py-2.5 px-3">Receta Base Incluida</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr><td class="py-2.5 px-3 font-bold">8 oz</td><td class="py-2.5 px-3">$8.000</td><td class="py-2.5 px-3 font-semibold text-teal-700">$12.000</td><td class="py-2.5 px-3">$6.000</td><td class="py-2.5 px-3 text-slate-500">1 cda Xballs, 2 Gomas, 1 Bombón</td></tr>
+                <tr><td class="py-2.5 px-3 font-bold">12 oz</td><td class="py-2.5 px-3">$12.000</td><td class="py-2.5 px-3 font-semibold text-teal-700">$18.000</td><td class="py-2.5 px-3">$9.000</td><td class="py-2.5 px-3 text-slate-500">1 cda Xballs, 3 Gomas, 1 Bombón</td></tr>
+                <tr><td class="py-2.5 px-3 font-bold">16 oz</td><td class="py-2.5 px-3">$16.000</td><td class="py-2.5 px-3 font-semibold text-teal-700">$24.000</td><td class="py-2.5 px-3">$12.000</td><td class="py-2.5 px-3 text-slate-500">1 cda Xballs, 4 Gomas, 1 Candy</td></tr>
+                <tr><td class="py-2.5 px-3 font-bold">20 oz</td><td class="py-2.5 px-3">$20.000</td><td class="py-2.5 px-3 font-semibold text-teal-700">$30.000</td><td class="py-2.5 px-3">$15.000</td><td class="py-2.5 px-3 text-slate-500">1.5 cda Xballs, 4 Gomas, 1 Candy, 1 Bandera</td></tr>
+                <tr><td class="py-2.5 px-3 font-bold">24 oz</td><td class="py-2.5 px-3">$24.000</td><td class="py-2.5 px-3 font-semibold text-teal-700">$36.000</td><td class="py-2.5 px-3">$18.000</td><td class="py-2.5 px-3 text-slate-500">2 cda Xballs, 5 Gomas, 1 Candy, 1 Bandera, 1 Sandía</td></tr>
+                <tr><td class="py-2.5 px-3 font-bold">32 oz</td><td class="py-2.5 px-3">$32.000</td><td class="py-2.5 px-3 font-semibold text-teal-700">$48.000</td><td class="py-2.5 px-3">$24.000</td><td class="py-2.5 px-3 text-slate-500">2 cda Xballs, 5 Gomas, 1 Candy, 1 Bandera, 1 Sandía</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 4: WAREHOUSE INVOICES & DISPATCHES -->
+      <div id="view-warehouse" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="card p-6 space-y-3.5">
+          <div class="border-b border-slate-100 pb-3">
+            <h3 class="text-sm font-bold text-navy-800">Ingreso Manual de Factura (Entrada a Bodega)</h3>
+            <p class="text-xs text-slate-400">Sin Licor calcula automáticamente 30% menos sobre el costo de bolsa Con Licor.</p>
+          </div>
+          <input id="invNum" type="text" placeholder="N° Factura (ej. FAC-3050)" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs" />
+          <div class="grid grid-cols-2 gap-3">
+            <input id="invDate" type="date" value="2026-12-15" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
+            <select id="invBuyer" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
               <option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option>
             </select>
           </div>
-        </div>
-        <div>
-          <label class="block text-[11px] font-medium text-slate-500 mb-1">Insumo</label>
           <select id="invSupply" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white">
             <option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option>
             <option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option>
           </select>
-        </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="block text-[11px] font-medium text-slate-500 mb-1">Variante</label>
-            <select id="invVar" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+          <div class="grid grid-cols-2 gap-3">
+            <select id="invVar" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
               <option>Con Licor</option><option>Sin Licor</option><option>N/A</option>
             </select>
+            <input id="invQty" type="number" value="10" min="1" placeholder="Cajas/Paq" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
           </div>
-          <div>
-            <label class="block text-[11px] font-medium text-slate-500 mb-1">Cajas / Paquetes</label>
-            <input id="invQty" type="number" value="10" min="1" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
+          <div class="grid grid-cols-2 gap-3">
+            <input id="invBagCost" type="number" value="50000" min="40000" max="60000" step="1000" title="Costo bolsa Con Licor" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
+            <input id="invExp" type="date" value="2027-02-15" title="Fecha Vencimiento" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
           </div>
+          <button onclick="submitInvoice()" class="w-full bg-navy-800 hover:bg-navy-900 transition text-white text-xs font-semibold py-2.5 rounded-lg">
+            Guardar Factura en Bodega Central
+          </button>
         </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="block text-[11px] font-medium text-slate-500 mb-1">Bolsa Licor ($40k–$60k)</label>
-            <input id="invBagCost" type="number" value="50000" min="40000" max="60000" step="1000" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
-          </div>
-          <div>
-            <label class="block text-[11px] font-medium text-slate-500 mb-1">Vencimiento Lote</label>
-            <input id="invExp" type="date" value="2027-02-15" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
-          </div>
-        </div>
-        <button onclick="submitInvoice()" class="w-full bg-navy-800 hover:bg-navy-900 transition text-white text-xs font-semibold py-2.5 rounded-lg shadow-sm">
-          Registrar Factura en Bodega
-        </button>
-      </div>
 
-      <!-- 2. Ventas y Despachos FEFO -->
-      <div class="glass-card rounded-xl p-5 space-y-3.5">
-        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h3 class="text-sm font-bold text-teal-700">2. Ventas & Despachos FEFO</h3>
-          <span class="text-[10px] font-semibold bg-teal-50 text-teal-700 px-2 py-0.5 rounded">Promo 2x L-M-X</span>
-        </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <input id="saleDate" type="date" value="2026-12-15" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
-          <select id="saleLoc" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
-            <option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option>
-          </select>
-        </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <select id="saleSize" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
-            <option>8oz</option><option>12oz</option><option selected>16oz</option>
-            <option>20oz</option><option>24oz</option><option>32oz</option>
-          </select>
-          <select id="saleType" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
-            <option>Con Licor</option><option>Sin Licor</option>
-          </select>
-        </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <input id="saleUnits" type="number" value="2" min="1" placeholder="Vasos" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
-          <select id="saleAddon" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
-            <option value="">Sin Adición Extra</option>
-            <option>3 Gomas Extra</option><option>1 Candy Extra</option><option>1 Bandera Extra</option>
-            <option>1 Sandia Extra</option><option>1 Bombon Extra</option><option>1 Cucharada Perlas Extra</option>
-          </select>
-        </div>
-        <button onclick="submitSale()" class="w-full bg-teal-600 hover:bg-teal-500 transition text-white text-xs font-semibold py-2.5 rounded-lg shadow-sm">
-          Registrar Venta en Punto
-        </button>
-
-        <div class="pt-3 border-t border-slate-100 space-y-2">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Despacho Bodega Central → Punto</p>
-          <div class="grid grid-cols-2 gap-2">
-            <select id="dispDest" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white"><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select>
-            <select id="dispSup" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white"><option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option></select>
+        <div class="card p-6 space-y-3.5">
+          <div class="border-b border-slate-100 pb-3">
+            <h3 class="text-sm font-bold text-slate-800">Despacho FEFO hacia Punto de Venta</h3>
+            <p class="text-xs text-slate-400">Descuenta automáticamente de los lotes más próximos a vencer.</p>
           </div>
-          <div class="grid grid-cols-2 gap-2">
-            <select id="dispVar" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white"><option>Con Licor</option><option>Sin Licor</option><option>N/A</option></select>
-            <input id="dispQty" type="number" value="2" min="1" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs" />
+          <div class="grid grid-cols-2 gap-3">
+            <input id="dispDate" type="date" value="2026-12-15" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
+            <select id="dispDest" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+              <option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option>
+            </select>
           </div>
-          <button onclick="submitDispatch()" class="w-full bg-slate-700 hover:bg-slate-800 transition text-white text-xs font-semibold py-2 rounded-lg">
-            Despachar con Trazabilidad FEFO
+          <select id="dispSup" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white">
+            <option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option>
+            <option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option>
+          </select>
+          <div class="grid grid-cols-2 gap-3">
+            <select id="dispVar" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+              <option>Con Licor</option><option>Sin Licor</option><option>N/A</option>
+            </select>
+            <input id="dispQty" type="number" value="2" min="1" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
+          </div>
+          <button onclick="submitDispatch()" class="w-full bg-slate-800 hover:bg-slate-900 transition text-white text-xs font-semibold py-2.5 rounded-lg">
+            Ejecutar Despacho FEFO
           </button>
         </div>
       </div>
 
-      <!-- 3. Retiros por Vencimiento / Daño -->
-      <div class="glass-card rounded-xl p-5 space-y-3.5 flex flex-col justify-between">
-        <div class="space-y-3.5">
-          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 class="text-sm font-bold text-rose-700">3. Control de Mermas & Bajas</h3>
-            <span class="text-[10px] font-semibold bg-rose-50 text-rose-700 px-2 py-0.5 rounded">Vencimiento / Daño</span>
+      <!-- VIEW 5: WASTE & SHRINKAGE -->
+      <div id="view-waste" class="hidden grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="card p-6 space-y-3.5">
+          <div class="border-b border-slate-100 pb-3">
+            <h3 class="text-sm font-bold text-rose-700">Registrar Baja por Vencimiento o Daño</h3>
+            <p class="text-xs text-slate-400">Descuenta inventario y resta el costo de la utilidad neta.</p>
           </div>
-          <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label class="block text-[11px] font-medium text-slate-500 mb-1">Fecha Retiro</label>
-              <input id="wasteDate" type="date" value="2026-12-15" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
-            </div>
-            <div>
-              <label class="block text-[11px] font-medium text-slate-500 mb-1">Ubicación</label>
-              <select id="wasteLoc" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
-                <option>Bodega Central</option><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label class="block text-[11px] font-medium text-slate-500 mb-1">Insumo Afectado</label>
-            <select id="wasteSup" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white">
-              <option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option>
-              <option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option>
+          <div class="grid grid-cols-2 gap-3">
+            <input id="wasteDate" type="date" value="2026-12-15" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
+            <select id="wasteLoc" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+              <option>Bodega Central</option><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option>
             </select>
           </div>
-          <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label class="block text-[11px] font-medium text-slate-500 mb-1">Variante</label>
-              <select id="wasteVar" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
-                <option>Con Licor</option><option>Sin Licor</option><option>N/A</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-[11px] font-medium text-slate-500 mb-1">Cantidad Baja</label>
-              <input id="wasteQty" type="number" value="1" step="0.25" min="0.25" class="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
-            </div>
-          </div>
-          <div>
-            <label class="block text-[11px] font-medium text-slate-500 mb-1">Causal de Retiro</label>
-            <select id="wasteReason" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white">
-              <option>Vencimiento</option><option>Daño en Bodega</option><option>Daño en Punto</option>
+          <select id="wasteSup" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white">
+            <option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option>
+            <option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option>
+          </select>
+          <div class="grid grid-cols-2 gap-3">
+            <select id="wasteVar" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+              <option>Con Licor</option><option>Sin Licor</option><option>N/A</option>
             </select>
+            <input id="wasteQty" type="number" value="1" step="0.25" min="0.25" class="border border-slate-200 rounded-lg px-2.5 py-2 text-xs" />
           </div>
+          <select id="wasteReason" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white">
+            <option>Vencimiento</option><option>Daño en Bodega</option><option>Daño en Punto</option>
+          </select>
+          <button onclick="submitWaste()" class="w-full bg-rose-600 hover:bg-rose-700 transition text-white text-xs font-semibold py-2.5 rounded-lg">
+            Confirmar Baja de Inventario
+          </button>
         </div>
-        <button onclick="submitWaste()" class="w-full bg-rose-600 hover:bg-rose-700 transition text-white text-xs font-semibold py-2.5 rounded-lg shadow-sm">
-          Confirmar Baja de Inventario
-        </button>
-      </div>
-    </section>
 
-    <!-- Data Tables -->
-    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <div class="glass-card rounded-xl p-5 overflow-x-auto">
-        <div class="flex items-center justify-between mb-3">
-          <h3 class="text-sm font-bold text-slate-800">Saldos Vivos en Bodega Central (FEFO)</h3>
-          <span class="text-[11px] text-slate-400">Cajas / Paquetes</span>
+        <div class="lg:col-span-2 card p-6 overflow-x-auto">
+          <h3 class="text-sm font-bold text-slate-800 mb-3">Historial de Mermas & Pérdidas Contabilizadas</h3>
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] text-slate-400 uppercase">
+                <th class="py-2.5 px-2">Fecha</th>
+                <th class="py-2.5 px-2">Ubicación</th>
+                <th class="py-2.5 px-2">Insumo</th>
+                <th class="py-2.5 px-2 text-right">Cant.</th>
+                <th class="py-2.5 px-2 text-right">Pérdida COP</th>
+                <th class="py-2.5 px-2">Motivo / Trazabilidad</th>
+              </tr>
+            </thead>
+            <tbody id="wasteTable" class="divide-y divide-slate-100"></tbody>
+          </table>
         </div>
-        <table class="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr class="border-b border-slate-200 text-[11px] text-slate-400 uppercase">
-              <th class="py-2.5 px-2">Insumo</th>
-              <th class="py-2.5 px-2">Variante</th>
-              <th class="py-2.5 px-2 text-right">Entradas</th>
-              <th class="py-2.5 px-2 text-right">Salidas</th>
-              <th class="py-2.5 px-2 text-right">Mermas</th>
-              <th class="py-2.5 px-2 text-right">Disponible</th>
-            </tr>
-          </thead>
-          <tbody id="bodegaTable" class="divide-y divide-slate-100"></tbody>
-        </table>
       </div>
 
-      <div class="glass-card rounded-xl p-5 overflow-x-auto">
-        <div class="flex items-center justify-between mb-3">
-          <h3 class="text-sm font-bold text-slate-800">Bitácora de Despachos & Trazabilidad FEFO</h3>
-          <span class="text-[11px] text-slate-400">Últimos movimientos</span>
-        </div>
-        <table class="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr class="border-b border-slate-200 text-[11px] text-slate-400 uppercase">
-              <th class="py-2.5 px-2">Fecha</th>
-              <th class="py-2.5 px-2">Destino</th>
-              <th class="py-2.5 px-2">Insumo</th>
-              <th class="py-2.5 px-2 text-right">Cant.</th>
-              <th class="py-2.5 px-2">Lotes Descontados</th>
-            </tr>
-          </thead>
-          <tbody id="dispatchTable" class="divide-y divide-slate-100"></tbody>
-        </table>
-      </div>
-    </section>
-
-  </main>
+    </main>
+  </div>
 
   <script>
     let locChart, sizeChart;
     const fmtCOP = (n) => '$' + Math.round(n).toLocaleString('es-CO');
 
+    const titles = {
+      overview: 'Resumen Ejecutivo & Rentabilidad',
+      inventory: 'Inventario Vivo & Trazabilidad FEFO',
+      pos: 'Punto de Venta & Promociones L-M-X',
+      warehouse: 'Bodega Central, Facturas & Despachos',
+      waste: 'Control de Mermas & Vencimientos'
+    };
+
+    function switchView(viewName, btnEl = null) {
+      ['overview', 'inventory', 'pos', 'warehouse', 'waste'].forEach(v => {
+        document.getElementById('view-' + v).classList.add('hidden');
+      });
+      document.getElementById('view-' + viewName).classList.remove('hidden');
+      document.getElementById('pageTitle').innerText = titles[viewName] || 'Dashboard';
+
+      if (btnEl) {
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        btnEl.classList.add('active');
+      }
+    }
+
     function showToast(msg, isError = false) {
       const t = document.getElementById('toast');
-      t.className = `fixed bottom-5 right-5 z-50 max-w-md rounded-xl shadow-xl border px-4 py-3 text-xs font-semibold flex items-center gap-2.5 transition-all ${
-        isError ? 'bg-rose-950 text-rose-100 border-rose-700' : 'bg-navy-900 text-teal-200 border-teal-600/50'
+      t.className = `fixed bottom-5 right-5 z-50 max-w-md rounded-xl shadow-2xl border px-4 py-3 text-xs font-semibold flex items-center gap-2.5 ${
+        isError ? 'bg-rose-950 text-rose-100 border-rose-700' : 'bg-navy-950 text-teal-200 border-teal-600/50'
       }`;
       t.innerHTML = `<span>${isError ? '⚠️' : '✅'}</span><span>${msg}</span>`;
       t.classList.remove('hidden');
@@ -813,25 +905,20 @@ def serve_frontend():
         : '0.0';
       document.getElementById('kpiMarginBadge').innerText = `${marginPct}% margen`;
 
-      // Alerts
       document.getElementById('alertCounter').innerText = `${data.alerts.length} activas`;
-      const alertsBox = document.getElementById('alertsBox');
-      alertsBox.innerHTML = data.alerts.length === 0
-        ? '<div class="col-span-2 p-3 bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-200 font-medium">Todo en orden: niveles de stock y fechas de vencimiento dentro de parámetros.</div>'
+      document.getElementById('alertsBox').innerHTML = data.alerts.length === 0
+        ? '<div class="col-span-2 p-3 bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-200 font-medium">Todo en orden: stock y fechas de vencimiento dentro de parámetros.</div>'
         : data.alerts.map(a => `
             <div class="p-2.5 rounded-lg border flex items-start gap-2 ${
-              a.level === 'danger'
-                ? 'bg-rose-50/80 text-rose-800 border-rose-200'
-                : 'bg-amber-50/80 text-amber-900 border-amber-200'
+              a.level === 'danger' ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-amber-50 text-amber-900 border-amber-200'
             }">
-              <span class="mt-0.5">${a.level === 'danger' ? '🔴' : '🟡'}</span>
+              <span>${a.level === 'danger' ? '🔴' : '🟡'}</span>
               <span>${a.message}</span>
             </div>
           `).join('');
 
-      // Quotas Progress Bars
       document.getElementById('quotasBox').innerHTML = data.profit_by_location.map(l => {
-        const estBoxesUsed = Math.min(100, Math.round((l.total_drinks_sold / (l.monthly_box_quota * 110)) * 100));
+        const pct = Math.min(100, Math.round((l.total_drinks_sold / (l.monthly_box_quota * 110)) * 100));
         return `
           <div>
             <div class="flex justify-between font-semibold text-slate-700 mb-1">
@@ -839,46 +926,52 @@ def serve_frontend():
               <span class="text-teal-700">${l.monthly_box_quota} cajas/mes</span>
             </div>
             <div class="w-full bg-slate-100 rounded-full h-2">
-              <div class="bg-teal-600 h-2 rounded-full" style="width: ${estBoxesUsed}%"></div>
+              <div class="bg-teal-600 h-2 rounded-full" style="width: ${pct}%"></div>
             </div>
           </div>
         `;
       }).join('');
 
-      // Bodega Table
-      document.getElementById('bodegaTable').innerHTML = data.bodega_stock.map(r => {
-        const isLow = r.stock_actual_bodega <= r.min_stock_alert;
-        return `
-          <tr class="hover:bg-slate-50/80 transition">
-            <td class="py-2.5 px-2 font-semibold text-slate-800">${r.supply_name}</td>
-            <td class="py-2.5 px-2">
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                r.drink_variant === 'Con Licor' ? 'bg-indigo-50 text-indigo-700' :
-                r.drink_variant === 'Sin Licor' ? 'bg-sky-50 text-sky-700' : 'bg-slate-100 text-slate-600'
-              }">${r.drink_variant}</span>
-            </td>
-            <td class="py-2.5 px-2 text-right text-slate-600">${r.purchased_qty}</td>
-            <td class="py-2.5 px-2 text-right text-slate-600">${r.dispatched_qty}</td>
-            <td class="py-2.5 px-2 text-right text-rose-600">${r.wasted_qty}</td>
-            <td class="py-2.5 px-2 text-right font-bold ${isLow ? 'text-rose-600' : 'text-teal-700'}">
-              ${r.stock_actual_bodega}
-            </td>
-          </tr>
-        `;
-      }).join('');
+      document.getElementById('bodegaTable').innerHTML = data.bodega_stock.map(r => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-2 font-semibold text-slate-800">${r.supply_name}</td>
+          <td class="py-2.5 px-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">${r.drink_variant}</span></td>
+          <td class="py-2.5 px-2 text-right">${r.purchased_qty}</td>
+          <td class="py-2.5 px-2 text-right">${r.dispatched_qty}</td>
+          <td class="py-2.5 px-2 text-right font-bold ${r.stock_actual_bodega <= r.min_stock_alert ? 'text-rose-600' : 'text-teal-700'}">${r.stock_actual_bodega}</td>
+        </tr>
+      `).join('');
 
-      // Dispatch Table
+      document.getElementById('pointsTable').innerHTML = data.points_stock.map(p => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-2 font-semibold text-navy-800">${p.destination}</td>
+          <td class="py-2.5 px-2">${p.supply_name}</td>
+          <td class="py-2.5 px-2 text-slate-500">${p.drink_variant}</td>
+          <td class="py-2.5 px-2 text-right font-bold text-teal-700">${p.stock_actual_punto}</td>
+        </tr>
+      `).join('');
+
       document.getElementById('dispatchTable').innerHTML = data.recent_dispatches.map(d => `
-        <tr class="hover:bg-slate-50/80 transition">
-          <td class="py-2.5 px-2 text-slate-500 whitespace-nowrap">${d.movement_date}</td>
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-2 text-slate-500">${d.movement_date}</td>
           <td class="py-2.5 px-2 font-semibold text-navy-800">${d.destination}</td>
-          <td class="py-2.5 px-2 text-slate-700">${d.supply_name}</td>
-          <td class="py-2.5 px-2 text-right font-bold text-slate-800">${d.dispatched_purchase_qty}</td>
+          <td class="py-2.5 px-2">${d.supply_name} (${d.drink_variant})</td>
+          <td class="py-2.5 px-2 text-right font-bold">${d.dispatched_purchase_qty}</td>
           <td class="py-2.5 px-2 text-[11px] text-slate-500">${d.source_invoices_trace || '-'}</td>
         </tr>
       `).join('');
 
-      // Chart 1: Locations
+      document.getElementById('wasteTable').innerHTML = data.recent_waste.map(w => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-2 text-slate-500">${w.waste_date}</td>
+          <td class="py-2.5 px-2 font-semibold">${w.location_name}</td>
+          <td class="py-2.5 px-2">${w.supply_name} (${w.drink_variant})</td>
+          <td class="py-2.5 px-2 text-right">${w.removed_purchase_qty}</td>
+          <td class="py-2.5 px-2 text-right font-bold text-rose-600">${fmtCOP(w.total_loss_cop)}</td>
+          <td class="py-2.5 px-2 text-[11px] text-slate-500">${w.reason}</td>
+        </tr>
+      `).join('');
+
       if (locChart) locChart.destroy();
       locChart = new Chart(document.getElementById('chartLocations'), {
         type: 'bar',
@@ -886,17 +979,12 @@ def serve_frontend():
           labels: data.profit_by_location.map(x => x.location_name),
           datasets: [
             { label: 'Ingresos Brutos', data: data.profit_by_location.map(x => x.total_revenue_cop), backgroundColor: '#0F2942', borderRadius: 6 },
-            { label: 'Ganancia Neta Real', data: data.profit_by_location.map(x => x.net_profit_after_waste_cop), backgroundColor: '#0D9488', borderRadius: 6 }
+            { label: 'Utilidad Neta Real', data: data.profit_by_location.map(x => x.net_profit_after_waste_cop), backgroundColor: '#0D9488', borderRadius: 6 }
           ]
         },
-        options: {
-          responsive: true,
-          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { family: 'Inter', size: 11 } } } },
-          scales: { y: { grid: { color: '#F1F5F9' }, ticks: { font: { size: 10 } } }, x: { grid: { display: false } } }
-        }
+        options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
       });
 
-      // Chart 2: Sizes
       const sizes = ['8oz', '12oz', '16oz', '20oz', '24oz', '32oz'];
       const licorData = sizes.map(s => (data.profit_by_size.find(x => x.size_oz === s && x.drink_type === 'Con Licor') || {}).net_profit_cop || 0);
       const sinData = sizes.map(s => (data.profit_by_size.find(x => x.size_oz === s && x.drink_type === 'Sin Licor') || {}).net_profit_cop || 0);
@@ -911,11 +999,7 @@ def serve_frontend():
             { label: 'Sin Licor', data: sinData, backgroundColor: '#38BDF8', borderRadius: 6 }
           ]
         },
-        options: {
-          responsive: true,
-          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { family: 'Inter', size: 11 } } } },
-          scales: { y: { grid: { color: '#F1F5F9' }, ticks: { font: { size: 10 } } }, x: { grid: { display: false } } }
-        }
+        options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
       });
     }
 
@@ -959,7 +1043,7 @@ def serve_frontend():
 
     async function submitDispatch() {
       const payload = {
-        movement_date: document.getElementById('saleDate').value,
+        movement_date: document.getElementById('dispDate').value,
         destination: document.getElementById('dispDest').value,
         supply_name: document.getElementById('dispSup').value,
         drink_variant: document.getElementById('dispVar').value,
@@ -979,7 +1063,7 @@ def serve_frontend():
         reason: document.getElementById('wasteReason').value
       };
       const res = await fetch('/api/waste', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
-      await handleApiResponse(res, out => `Baja registrada · Pérdida contabilizada: ${fmtCOP(out.total_loss_cop)} COP`);
+      await handleApiResponse(res, out => `Baja registrada · Pérdida: ${fmtCOP(out.total_loss_cop)} COP`);
     }
 
     loadDashboard();

@@ -1,4 +1,4 @@
-name: Build Warehouse SQLite DB & Test FastAPI
+name: Build Warehouse SQLite DB & Run Pytest Suite
 
 on:
   workflow_dispatch:
@@ -6,6 +6,7 @@ on:
     paths:
       - "src/**"
       - "sql/**"
+      - "tests/**"
       - "main.py"
       - "requirements.txt"
 
@@ -24,6 +25,8 @@ jobs:
         run: pip install -r requirements.txt
       - name: Initialize SQLite Database
         run: python src/init_database.py
+      - name: Run Business Logic & FEFO Pytest Suite
+        run: pytest -v
       - name: Smoke Test FastAPI Endpoints
         run: |
           python -c "from main import get_dashboard_data, export_excel; data = get_dashboard_data('ALL'); assert 'kpis' in data and data['kpis']['total_revenue_cop'] > 0; resp = export_excel(); assert resp.status_code == 200; print('FastAPI KPIs verified:', data['kpis'])"
@@ -35,7 +38,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Build warehouse SQLite database"
+            git commit -m "Build warehouse SQLite database with FEFO tracking"
             git pull --rebase origin main
             git push origin main
           fi

@@ -7,7 +7,7 @@ from typing import Optional
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.init_database import (
@@ -23,7 +23,7 @@ from src.init_database import (
 app = FastAPI(
     title="Warehouse Operations, FEFO Dispatch & Granizados API",
     description="API REST y Dashboard Operativo para Bodega Central y Sedes (Cabecera, Cañaveral, Cuadra Play)",
-    version="2.2.0",
+    version="2.3.0",
 )
 
 
@@ -120,7 +120,7 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
 
     points_df["unidades_ingresadas"] = (points_df["dispatched_purchase_qty"] - points_df["wasted_pkg"]) * points_df["yield_per_purchase_unit"]
     points_df["unidades_disponibles"] = (points_df["unidades_ingresadas"] - points_df["units_consumed"]).apply(lambda x: max(0, int(round(x))))
-    points_df["cajas_enteras_disponibles"] = (points_df["unidades_disponibles"] / points_df["yield_per_purchase_unit"]).apply(lambda x: max(0, int(math.floor(x))))
+    points_df["cajas_enteras_disponibles"] = (points_df["unidades_disponibles"] / points_df["yield_per_purchase_unit"]).apply(lambda x: max(0, int(math.floor(x + 1e-6))))
     points_df["stock_actual_punto"] = (points_df["unidades_disponibles"] / points_df["yield_per_purchase_unit"]).round(2)
 
     return bodega_df, points_df
@@ -229,7 +229,7 @@ def get_dashboard_data(location: str = "ALL"):
     )
 
     conn.close()
-    return {
+    payload = {
         "kpis": kpis,
         "alerts": alerts,
         "profit_by_location": profit_df.to_dict(orient="records"),
@@ -239,6 +239,14 @@ def get_dashboard_data(location: str = "ALL"):
         "recent_dispatches": dispatches_df.to_dict(orient="records"),
         "recent_waste": waste_df.to_dict(orient="records"),
     }
+    return JSONResponse(
+        content=payload,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 
 @app.post("/api/invoices")
@@ -300,7 +308,7 @@ def create_dispatch(payload: DispatchCreate):
     )
     conn.commit()
     conn.close()
-    return {"status": "ok", "fefo_trace": fefo_trace}
+    return {"status": "ok", "fefo_trace": fefo_trace, "variant": final_var}
 
 
 @app.post("/api/sales")
@@ -1003,7 +1011,7 @@ def serve_frontend():
               <div class="form-group"><label>Sede Financiadora</label><select id="invBuyer"><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select></div>
             </div>
             <div class="form-group"><label>Insumo</label>
-              <select id="invSupply">
+              <select id="invSupply" onchange="syncVariant('invSupply', 'invVar')">
                 <option>Liquido para granizados</option>
                 <option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option>
                 <option>Vaso Icopor 8oz</option><option>Vaso Icopor 12oz</option><option>Vaso Icopor 16oz</option>
@@ -1029,7 +1037,7 @@ def serve_frontend():
               <div class="form-group"><label>Punto Destino</label><select id="dispDest"><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select></div>
             </div>
             <div class="form-group"><label>Insumo</label>
-              <select id="dispSup">
+              <select id="dispSup" onchange="syncVariant('dispSup', 'dispVar')">
                 <option>Liquido para granizados</option>
                 <option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option>
                 <option>Vaso Icopor 8oz</option><option>Vaso Icopor 12oz</option><option>Vaso Icopor 16oz</option>
@@ -1056,7 +1064,7 @@ def serve_frontend():
               <div class="form-group"><label>Ubicación</label><select id="wasteLoc"><option>Bodega Central</option><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select></div>
             </div>
             <div class="form-group"><label>Insumo</label>
-              <select id="wasteSup">
+              <select id="wasteSup" onchange="syncVariant('wasteSup', 'wasteVar')">
                 <option>Liquido para granizados</option>
                 <option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option>
                 <option>Vaso Icopor 8oz</option><option>Vaso Icopor 12oz</option><option>Vaso Icopor 16oz</option>
@@ -1101,6 +1109,20 @@ def serve_frontend():
       waste: 'Control de Mermas & Vencimientos'
     };
 
+    function syncVariant(supplySelectId, variantSelectId) {
+      const sup = document.getElementById(supplySelectId).value;
+      const varEl = document.getElementById(variantSelectId);
+      if (sup === 'Liquido para granizados') {
+        if (varEl.value !== 'Con Licor' && varEl.value !== 'Sin Licor') {
+          varEl.value = 'Con Licor';
+        }
+      } else if (sup.startsWith('Vaso Icopor')) {
+        varEl.value = 'Vasos';
+      } else {
+        varEl.value = 'Dulces';
+      }
+    }
+
     function switchView(viewName, btnEl = null) {
       ['overview', 'inventory', 'pos', 'warehouse', 'waste'].forEach(v => {
         document.getElementById('view-' + v).classList.add('hidden');
@@ -1124,7 +1146,9 @@ def serve_frontend():
 
     async function loadDashboard() {
       const loc = document.getElementById('locFilter').value;
-      const res = await fetch(`/api/dashboard?location=${encodeURIComponent(loc)}`);
+      const res = await fetch(`/api/dashboard?location=${encodeURIComponent(loc)}&_t=${Date.now()}`, {
+        cache: 'no-store'
+      });
       const data = await res.json();
 
       document.getElementById('kpiRev').innerText = fmtCOP(data.kpis.total_revenue_cop);
@@ -1242,31 +1266,42 @@ def serve_frontend():
         return;
       }
       showToast(successFormatter(out), false);
-      loadDashboard();
+      await loadDashboard();
     }
 
     async function submitInvoice() {
+      const qty = parseInt(document.getElementById('invQty').value);
+      const bagCost = parseInt(document.getElementById('invBagCost').value);
+      if (!qty || qty < 1) {
+        showToast('Ingresa una cantidad entera mayor o igual a 1', true);
+        return;
+      }
       const payload = {
         invoice_number: document.getElementById('invNum').value || 'FAC-' + Date.now().toString().slice(-5),
-        invoice_date: document.getElementById('invDate').value,
+        invoice_date: document.getElementById('invDate').value || '2026-12-15',
         buyer_location: document.getElementById('invBuyer').value,
         supply_name: document.getElementById('invSupply').value,
         drink_variant: document.getElementById('invVar').value,
-        purchase_qty: parseInt(document.getElementById('invQty').value),
-        bag_cost_licor: parseInt(document.getElementById('invBagCost').value),
-        expiration_date: document.getElementById('invExp').value
+        purchase_qty: qty,
+        bag_cost_licor: bagCost || 50000,
+        expiration_date: document.getElementById('invExp').value || '2027-02-15'
       };
       const res = await fetch('/api/invoices', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
       await handleApiResponse(res, out => `Factura registrada (${out.variant}) por ${fmtCOP(out.total_cost_cop)} COP`);
     }
 
     async function submitSale() {
+      const units = parseInt(document.getElementById('saleUnits').value);
+      if (!units || units < 1) {
+        showToast('Ingresa una cantidad válida de vasos', true);
+        return;
+      }
       const payload = {
-        sale_date: document.getElementById('saleDate').value,
+        sale_date: document.getElementById('saleDate').value || '2026-12-15',
         location_name: document.getElementById('saleLoc').value,
         size_oz: document.getElementById('saleSize').value,
         drink_type: document.getElementById('saleType').value,
-        units_sold: parseInt(document.getElementById('saleUnits').value),
+        units_sold: units,
         addon_name: document.getElementById('saleAddon').value
       };
       const res = await fetch('/api/sales', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
@@ -1274,30 +1309,43 @@ def serve_frontend():
     }
 
     async function submitDispatch() {
+      const qty = parseInt(document.getElementById('dispQty').value);
+      if (!qty || qty < 1) {
+        showToast('Ingresa una cantidad entera mayor o igual a 1', true);
+        return;
+      }
       const payload = {
-        movement_date: document.getElementById('dispDate').value,
+        movement_date: document.getElementById('dispDate').value || '2026-12-15',
         destination: document.getElementById('dispDest').value,
         supply_name: document.getElementById('dispSup').value,
         drink_variant: document.getElementById('dispVar').value,
-        dispatched_purchase_qty: parseInt(document.getElementById('dispQty').value)
+        dispatched_purchase_qty: qty
       };
       const res = await fetch('/api/dispatches', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
       await handleApiResponse(res, out => `Despacho FEFO completado (${out.fefo_trace})`);
     }
 
     async function submitWaste() {
+      const qty = parseInt(document.getElementById('wasteQty').value);
+      if (!qty || qty < 1) {
+        showToast('Ingresa una cantidad entera mayor o igual a 1', true);
+        return;
+      }
       const payload = {
-        waste_date: document.getElementById('wasteDate').value,
+        waste_date: document.getElementById('wasteDate').value || '2026-12-15',
         location_name: document.getElementById('wasteLoc').value,
         supply_name: document.getElementById('wasteSup').value,
         drink_variant: document.getElementById('wasteVar').value,
-        removed_purchase_qty: parseInt(document.getElementById('wasteQty').value),
+        removed_purchase_qty: qty,
         reason: document.getElementById('wasteReason').value
       };
       const res = await fetch('/api/waste', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
       await handleApiResponse(res, out => `Baja registrada · Pérdida: ${fmtCOP(out.total_loss_cop)} COP`);
     }
 
+    syncVariant('invSupply', 'invVar');
+    syncVariant('dispSup', 'dispVar');
+    syncVariant('wasteSup', 'wasteVar');
     loadDashboard();
   </script>
 </body>

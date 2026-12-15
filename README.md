@@ -2,7 +2,7 @@
 
 Sistema integral de gestión operativa, control de inventarios **FEFO (*First Expired, First Out*)**, trazabilidad por lotes y modelado financiero en tiempo real para una operación multi-sede de granizados (**Bodega Central → Cabecera, Cañaveral y Cuadra Play**).
 
-🌐 **Demo en vivo (Render):** [https://warehouse-dispatch-dashboard.onrender.com](https://warehouse-dispatch-dashboard.onrender.com)  
+🌐 **Aplicación en vivo (Render):** [https://warehouse-dispatch-dashboard.onrender.com](https://warehouse-dispatch-dashboard.onrender.com)  
 📚 **Documentación interactiva Swagger UI:** [https://warehouse-dispatch-dashboard.onrender.com/docs](https://warehouse-dispatch-dashboard.onrender.com/docs)
 
 ---
@@ -13,12 +13,12 @@ En operaciones con múltiples puntos de venta abastecidos desde una bodega centr
 
 Este sistema resuelve el ciclo completo **Compra → Bodega FEFO → Despacho → Venta POS (BOM) → Merma → Rentabilidad Neta**:
 
-* **Trazabilidad FEFO estricta:** Cada despacho desde Bodega Central o baja en bodega descuenta automáticamente las unidades de las facturas (`purchase_invoices`) con fecha de vencimiento más próxima.
-* **Validación de stock positivo:** Bloquea con error controlado (`HTTP 400`) cualquier despacho desde bodega o venta en punto si no existen unidades suficientes de líquido, dulces o vasos térmicos de icopor para completar la receta.
+* **Trazabilidad FEFO estricta:** Cada despacho desde Bodega Central o baja en bodega descuenta automáticamente las cajas/paquetes de las facturas (`purchase_invoices`) con fecha de vencimiento más próxima.
+* **Control de saldos exactos y validación de stock positivo:** Bloquea con error controlado (`HTTP 400`) cualquier despacho desde bodega o venta en punto si no existen unidades suficientes de líquido, dulces o vasos térmicos de icopor para completar la receta, mostrando saldos en cajas cerradas y unidades exactas.
 * **Cálculo automático de recetas (BOM) y rendimientos físicos:**
   * **Base líquida:** 1 caja (4 bolsas × 6 L) rinde **~892.69 oz servidas** tras aplicar una expansión promedio del **~10 %** al congelarse (`223.17 oz/bolsa`). La presentación *Sin Licor* aplica automáticamente un costo **30 % menor** respecto a *Con Licor*.
   * **Dulces / Toppings:** Descuento exacto por tamaño de vaso (`8oz` a `32oz`) de *Gomas, Xballs, Candys, Banderas, Sandías* y *Bombones*, más adiciones extra.
-  * **Empaque:** Descuento unitario por tamaño de **Vaso Térmico de Icopor** (`8oz` a `32oz`), abastecido por cajas mayoristas de `500`, `1.000` o `2.000` unidades.
+  * **Vasos (Empaque):** Descuento unitario por tamaño de **Vaso Térmico de Icopor** (`8oz` a `32oz`), abastecido por cajas mayoristas de `500`, `1.000` o `2.000` unidades.
 * **Motor de promociones comerciales:** Aplica automáticamente la tarifa **2x de Lunes a Miércoles** en presentaciones *Con Licor* y mantiene tarifas regulares de Jueves a Domingo y en *Sin Licor*.
 * **Alertas proactivas y exportación ejecutiva:** Detecta lotes próximos a vencer (≤ 20 días), saldos críticos por sede y exporta un libro **Excel (`.xlsx`) de 6 hojas** listo para auditoría.
 
@@ -31,7 +31,7 @@ Este sistema resuelve el ciclo completo **Compra → Bodega FEFO → Despacho �
 | **Backend & API REST** | Python 3.11, FastAPI, Pydantic v2, Uvicorn |
 | **Base de Datos & SQL** | SQLite relacional, Vistas SQL (`vw_location_profitability`), CTEs |
 | **Procesamiento & Reportes** | Pandas, NumPy, OpenPyXL (exportación multi-hoja `.xlsx`) |
-| **Frontend Web (SPA)** | HTML5, CSS3 nativo autocontenido (Grid/Flexbox), JavaScript ES6, Chart.js |
+| **Frontend Web (ERP SPA)** | HTML5, CSS3 nativo autocontenido (Grid/Flexbox), JavaScript ES6, Chart.js |
 | **Calidad & Despliegue** | Pytest (pruebas unitarias y FEFO), GitHub Actions (CI/CD), Render (`render.yaml`) |
 
 ---
@@ -61,7 +61,7 @@ warehouse-dispatch-dashboard/
 
 | Método | Endpoint | Descripción |
 | :--- | :--- | :--- |
-| `GET` | `/` | Interfaz web ERP con navegación modular (Resumen, Inventario FEFO, POS, Bodega y Mermas). |
+| `GET` | `/` | Interfaz web ERP con navegación modular (Resumen Ejecutivo, Inventario FEFO, POS, Bodega y Mermas). |
 | `GET` | `/api/dashboard?location=ALL` | Retorna KPIs financieros, alertas activas, saldos exactos en bodega/puntos y series para gráficos. |
 | `POST` | `/api/invoices` | Registra facturas de compra en Bodega Central con fecha de vencimiento del lote. |
 | `POST` | `/api/dispatches` | Ejecuta despachos hacia sedes descontando lotes en orden FEFO y guardando trazabilidad. |

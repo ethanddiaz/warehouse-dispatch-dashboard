@@ -4,7 +4,6 @@ import sys
 from datetime import datetime
 import pytest
 
-# Asegura que la raíz del repositorio esté en sys.path al ejecutar pytest
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
@@ -14,26 +13,31 @@ from src.init_database import (
     SERVED_OZ_PER_BOX,
     calculate_sale_financials,
     consume_bodega_fefo,
+    get_supply_variant_label,
     initialize_database,
 )
 
 
 def test_freezing_expansion_yield():
-    # 6L * 33.814 oz/L * 1.10 (+10% expansión) = 223.1724 oz/bolsa
     assert round(SERVED_OZ_PER_BAG, 2) == 223.17
     assert round(SERVED_OZ_PER_BOX, 2) == 892.69
+
+
+def test_supply_variant_labels():
+    assert get_supply_variant_label("Liquido para granizados", "Con Licor") == "Con Licor"
+    assert get_supply_variant_label("Liquido para granizados", "Sin Licor") == "Sin Licor"
+    assert get_supply_variant_label("Gomas") == "Dulces"
+    assert get_supply_variant_label("Vaso Icopor 16oz") == "Vasos"
 
 
 def test_monday_to_wednesday_2x_promo_pricing():
     monday = datetime(2026, 12, 14)   # Lunes
     friday = datetime(2026, 12, 18)   # Viernes
 
-    # 2 vasos 16oz Con Licor el Lunes -> $24.000 COP (promo 2x)
     promo_mon, _, rev_mon, _, _ = calculate_sale_financials("16oz", "Con Licor", 2, monday)
     assert promo_mon == 1
     assert rev_mon == 24000
 
-    # 2 vasos 16oz Con Licor el Viernes -> $32.000 COP (precio regular)
     promo_fri, _, rev_fri, _, _ = calculate_sale_financials("16oz", "Con Licor", 2, friday)
     assert promo_fri == 0
     assert rev_fri == 32000
@@ -43,7 +47,7 @@ def test_non_alcoholic_no_2x_promo():
     monday = datetime(2026, 12, 14)
     promo_flag, _, rev, _, _ = calculate_sale_financials("16oz", "Sin Licor", 2, monday)
     assert promo_flag == 0
-    assert rev == 24000  # 2 * $12.000 COP
+    assert rev == 24000
 
 
 def test_fefo_batch_deduction_and_insufficient_stock(tmp_path):
@@ -64,12 +68,10 @@ def test_fefo_batch_deduction_and_insufficient_stock(tmp_path):
     )
     conn.commit()
 
-    # Despachar 4 unidades debe consumir primero las 3 de LOT-EARLY y 1 de LOT-LATE
     trace = consume_bodega_fefo(conn, "TestItem", "Dulces", 4.0)
     assert "LOT-EARLY (3, vto 2027-01-05)" in trace
     assert "LOT-LATE (1, vto 2027-03-01)" in trace
 
-    # Intentar despachar más de lo disponible (quedan 4) debe lanzar ValueError
     with pytest.raises(ValueError):
         consume_bodega_fefo(conn, "TestItem", "Dulces", 5.0)
     conn.close()

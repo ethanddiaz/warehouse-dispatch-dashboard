@@ -55,12 +55,12 @@ def test_fefo_batch_deduction_and_insufficient_stock(tmp_path):
     cur.execute(
         """INSERT INTO purchase_invoices
            (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, remaining_qty, unit_cost_cop, total_cost_cop, expiration_date)
-           VALUES ('LOT-LATE', '2026-12-10', 'Cabecera', 'TestItem', 'N/A', 5, 5, 10000, 50000, '2027-03-01')"""
+           VALUES ('LOT-LATE', '2026-12-10', 'Cabecera', 'TestItem', 'Dulces', 5, 5, 10000, 50000, '2027-03-01')"""
     )
     cur.execute(
         """INSERT INTO purchase_invoices
            (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, remaining_qty, unit_cost_cop, total_cost_cop, expiration_date)
-           VALUES ('LOT-EARLY', '2026-12-11', 'Cabecera', 'TestItem', 'N/A', 3, 3, 10000, 30000, '2027-01-05')"""
+           VALUES ('LOT-EARLY', '2026-12-11', 'Cabecera', 'TestItem', 'Dulces', 3, 3, 10000, 30000, '2027-01-05')"""
     )
     conn.commit()
 

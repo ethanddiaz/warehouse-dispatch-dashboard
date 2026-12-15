@@ -1,5 +1,5 @@
 -- ============================================================================
--- WAREHOUSE OPERATIONS, DISPATCH & GRANIZADOS PROFITABILITY SCHEMA (SQLite)
+-- WAREHOUSE OPERATIONS, FEFO DISPATCH & GRANIZADOS PROFITABILITY SCHEMA
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS locations (
@@ -9,7 +9,6 @@ CREATE TABLE IF NOT EXISTS locations (
     zone_type TEXT NOT NULL
 );
 
--- Catálogo de insumos con factor de conversión a unidades de consumo (onzas, unidades o cucharadas)
 CREATE TABLE IF NOT EXISTS supplies (
     supply_id INTEGER PRIMARY KEY AUTOINCREMENT,
     supply_name TEXT NOT NULL UNIQUE,
@@ -21,7 +20,6 @@ CREATE TABLE IF NOT EXISTS supplies (
     min_stock_alert REAL NOT NULL
 );
 
--- Lista de precios de venta al público (Regular y Promo 2x L-M-X)
 CREATE TABLE IF NOT EXISTS product_pricing (
     pricing_id INTEGER PRIMARY KEY AUTOINCREMENT,
     size_oz TEXT NOT NULL,
@@ -32,7 +30,6 @@ CREATE TABLE IF NOT EXISTS product_pricing (
     UNIQUE(size_oz, drink_type)
 );
 
--- Receta estándar (Bill of Materials) incluida en cada vaso vendido
 CREATE TABLE IF NOT EXISTS drink_recipes (
     recipe_id INTEGER PRIMARY KEY AUTOINCREMENT,
     size_oz TEXT NOT NULL,
@@ -41,7 +38,6 @@ CREATE TABLE IF NOT EXISTS drink_recipes (
     UNIQUE(size_oz, supply_name)
 );
 
--- Precios de venta al público por adición extra
 CREATE TABLE IF NOT EXISTS addon_prices (
     addon_name TEXT PRIMARY KEY,
     supply_name TEXT NOT NULL,
@@ -49,16 +45,17 @@ CREATE TABLE IF NOT EXISTS addon_prices (
     addon_sale_price_cop INTEGER NOT NULL
 );
 
--- 1. Entradas de inventario a Bodega Central (Facturas de compra)
+-- 1. Entradas de inventario a Bodega Central con control FEFO (remaining_qty)
 CREATE TABLE IF NOT EXISTS purchase_invoices (
     invoice_id INTEGER PRIMARY KEY AUTOINCREMENT,
     invoice_number TEXT NOT NULL,
     invoice_date TEXT NOT NULL,
-    buyer_location TEXT NOT NULL,            -- Sede que financia/compra hacia Bodega Central
+    buyer_location TEXT NOT NULL,
     supply_name TEXT NOT NULL,
-    drink_variant TEXT DEFAULT 'N/A',        -- 'Con Licor', 'Sin Licor', 'N/A'
-    purchase_qty INTEGER NOT NULL,           -- Número de cajas o paquetes comprados
-    unit_cost_cop INTEGER NOT NULL,          -- Para líquido: costo por bolsa ($40k-$60k o -30%) * 4 bolsas/caja
+    drink_variant TEXT DEFAULT 'N/A',
+    purchase_qty REAL NOT NULL,
+    remaining_qty REAL NOT NULL,             -- Saldo vivo del lote en Bodega Central (FEFO)
+    unit_cost_cop INTEGER NOT NULL,
     total_cost_cop INTEGER NOT NULL,
     expiration_date TEXT NOT NULL
 );
@@ -68,14 +65,15 @@ CREATE TABLE IF NOT EXISTS dispatch_movements (
     movement_id INTEGER PRIMARY KEY AUTOINCREMENT,
     movement_date TEXT NOT NULL,
     origin TEXT NOT NULL DEFAULT 'Bodega Central',
-    destination TEXT NOT NULL,               -- 'Cabecera', 'Cañaveral', 'Cuadra Play'
+    destination TEXT NOT NULL,
     supply_name TEXT NOT NULL,
     drink_variant TEXT DEFAULT 'N/A',
     dispatched_purchase_qty REAL NOT NULL,
+    source_invoices_trace TEXT DEFAULT '',   -- Trazabilidad de facturas/lotes FEFO descontados
     status TEXT NOT NULL DEFAULT 'Entregado'
 );
 
--- 3. Ventas en puntos (descuenta receta + adiciones y calcula utilidad real)
+-- 3. Ventas en puntos
 CREATE TABLE IF NOT EXISTS sales_transactions (
     sale_id INTEGER PRIMARY KEY AUTOINCREMENT,
     sale_date TEXT NOT NULL,
@@ -95,13 +93,13 @@ CREATE TABLE IF NOT EXISTS sales_transactions (
 CREATE TABLE IF NOT EXISTS waste_shrinkage (
     waste_id INTEGER PRIMARY KEY AUTOINCREMENT,
     waste_date TEXT NOT NULL,
-    location_name TEXT NOT NULL,             -- 'Bodega Central', 'Cabecera', 'Cañaveral', 'Cuadra Play'
+    location_name TEXT NOT NULL,
     supply_name TEXT NOT NULL,
     drink_variant TEXT DEFAULT 'N/A',
     removed_purchase_qty REAL NOT NULL,
     unit_cost_cop INTEGER NOT NULL,
     total_loss_cop INTEGER NOT NULL,
-    reason TEXT NOT NULL                     -- 'Vencimiento', 'Daño en Bodega', 'Daño en Punto'
+    reason TEXT NOT NULL
 );
 
 -- Vista ejecutiva de rentabilidad neta y mermas por punto de venta

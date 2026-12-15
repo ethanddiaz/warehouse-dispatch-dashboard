@@ -16,13 +16,22 @@ SERVED_OZ_PER_BAG = 6.0 * 33.814 * 1.10
 SERVED_OZ_PER_BOX = SERVED_OZ_PER_BAG * 4.0
 
 SUPPLIES_CATALOG = [
+    # Base líquida
     ("Liquido para granizados", "Base Liquido", "Caja (4 bolsas x 6L)", "oz_servidas", round(SERVED_OZ_PER_BOX, 2), 200000, 15.0),
+    # Toppings / Dulces
     ("Gomas", "Topping", "Bolsa Trolli 1kg (~165 und)", "unidades", 165.0, 16500, 8.0),
     ("Xballs", "Topping", "Tarro 1kg (~40 cdas)", "cucharadas", 40.0, 22000, 8.0),
     ("Candys", "Topping", "Paquete x30 und", "unidades", 30.0, 7500, 10.0),
     ("Banderas", "Topping", "Paquete x260 und", "unidades", 260.0, 39000, 4.0),
     ("Sandias", "Topping", "Bolsa x100 und", "unidades", 100.0, 25000, 5.0),
     ("Bombones", "Topping", "Bolsa x50 und", "unidades", 50.0, 5000, 6.0),
+    # Empaque: Vasos térmicos de icopor por caja mayorista (500, 1000 o 2000 und)
+    ("Vaso Icopor 8oz", "Empaque", "Caja x2.000 und (100 paq x20)", "unidades", 2000.0, 380000, 2.0),
+    ("Vaso Icopor 12oz", "Empaque", "Caja x1.000 und (50 paq x20)", "unidades", 1000.0, 220000, 3.0),
+    ("Vaso Icopor 16oz", "Empaque", "Caja x1.000 und (50 paq x20)", "unidades", 1000.0, 260000, 3.0),
+    ("Vaso Icopor 20oz", "Empaque", "Caja x500 und (25 paq x20)", "unidades", 500.0, 230000, 3.0),
+    ("Vaso Icopor 24oz", "Empaque", "Caja x500 und (25 paq x20)", "unidades", 500.0, 270000, 2.0),
+    ("Vaso Icopor 32oz", "Empaque", "Caja x500 und (25 paq x20)", "unidades", 500.0, 330000, 2.0),
 ]
 
 PRICING_CATALOG = [
@@ -40,13 +49,14 @@ PRICING_CATALOG = [
     ("32oz", 32.0, "Sin Licor", 24000, None),
 ]
 
+# Receta BOM completa: toppings + 1 vaso de icopor de la medida correspondiente
 DRINK_RECIPES = [
-    ("8oz", "Xballs", 1.0), ("8oz", "Gomas", 2.0), ("8oz", "Bombones", 1.0),
-    ("12oz", "Xballs", 1.0), ("12oz", "Gomas", 3.0), ("12oz", "Bombones", 1.0),
-    ("16oz", "Xballs", 1.0), ("16oz", "Gomas", 4.0), ("16oz", "Candys", 1.0),
-    ("20oz", "Xballs", 1.5), ("20oz", "Gomas", 4.0), ("20oz", "Candys", 1.0), ("20oz", "Banderas", 1.0),
-    ("24oz", "Xballs", 2.0), ("24oz", "Gomas", 5.0), ("24oz", "Candys", 1.0), ("24oz", "Banderas", 1.0), ("24oz", "Sandias", 1.0),
-    ("32oz", "Xballs", 2.0), ("32oz", "Gomas", 5.0), ("32oz", "Candys", 1.0), ("32oz", "Banderas", 1.0), ("32oz", "Sandias", 1.0),
+    ("8oz", "Vaso Icopor 8oz", 1.0), ("8oz", "Xballs", 1.0), ("8oz", "Gomas", 2.0), ("8oz", "Bombones", 1.0),
+    ("12oz", "Vaso Icopor 12oz", 1.0), ("12oz", "Xballs", 1.0), ("12oz", "Gomas", 3.0), ("12oz", "Bombones", 1.0),
+    ("16oz", "Vaso Icopor 16oz", 1.0), ("16oz", "Xballs", 1.0), ("16oz", "Gomas", 4.0), ("16oz", "Candys", 1.0),
+    ("20oz", "Vaso Icopor 20oz", 1.0), ("20oz", "Xballs", 1.5), ("20oz", "Gomas", 4.0), ("20oz", "Candys", 1.0), ("20oz", "Banderas", 1.0),
+    ("24oz", "Vaso Icopor 24oz", 1.0), ("24oz", "Xballs", 2.0), ("24oz", "Gomas", 5.0), ("24oz", "Candys", 1.0), ("24oz", "Banderas", 1.0), ("24oz", "Sandias", 1.0),
+    ("32oz", "Vaso Icopor 32oz", 1.0), ("32oz", "Xballs", 2.0), ("32oz", "Gomas", 5.0), ("32oz", "Candys", 1.0), ("32oz", "Banderas", 1.0), ("32oz", "Sandias", 1.0),
 ]
 
 ADDON_PRICES = [
@@ -61,6 +71,14 @@ ADDON_PRICES = [
 SPANISH_DAYS = ["Lunes", "Martes", "Miercoles", "Jueves", "Viernes", "Sabado", "Domingo"]
 
 
+def get_supply_variant_label(supply_name: str, requested_variant: str = "Dulces") -> str:
+    if supply_name == "Liquido para granizados":
+        return "Sin Licor" if requested_variant == "Sin Licor" else "Con Licor"
+    if supply_name.startswith("Vaso Icopor"):
+        return "Vasos"
+    return "Dulces"
+
+
 def compute_drink_unit_cost(size_oz: str, drink_type: str, avg_bag_cost_licor: float = 50000.0) -> float:
     vol_oz = float(size_oz.replace("oz", ""))
     bag_cost = avg_bag_cost_licor if drink_type == "Con Licor" else avg_bag_cost_licor * 0.70
@@ -70,12 +88,12 @@ def compute_drink_unit_cost(size_oz: str, drink_type: str, avg_bag_cost_licor: f
     supply_unit_costs = {
         s[0]: s[5] / s[4] for s in SUPPLIES_CATALOG if s[0] != "Liquido para granizados"
     }
-    topping_cost = sum(
+    bom_cost = sum(
         qty * supply_unit_costs[sup]
         for sz, sup, qty in DRINK_RECIPES
         if sz == size_oz
     )
-    return liquid_cost + topping_cost
+    return liquid_cost + bom_cost
 
 
 def calculate_sale_financials(
@@ -253,24 +271,31 @@ def initialize_database(force_reset: bool = True, db_path: str = DB_PATH) -> Non
                 (date_str, loc_name, disp_sin, trace_sin),
             )
 
-            # Toppings / Dulces
-            for sup_name, _, _, _, _, base_cost, _ in SUPPLIES_CATALOG[1:]:
-                pkg_qty = int(rng.integers(8, 16))
-                exp_top = (curr_dt + timedelta(days=55 if idx > 1 else 22)).strftime("%Y-%m-%d")
+            # Toppings (Dulces) y Empaque (Vasos Icopor)
+            for sup_name, category, _, _, _, base_cost, _ in SUPPLIES_CATALOG[1:]:
+                if category == "Empaque":
+                    pkg_qty = 2 if sup_name in ("Vaso Icopor 8oz", "Vaso Icopor 24oz", "Vaso Icopor 32oz") else 4
+                    disp_qty = float(max(1, pkg_qty - 1))
+                    exp_item = (curr_dt + timedelta(days=365)).strftime("%Y-%m-%d")
+                else:
+                    pkg_qty = int(rng.integers(8, 16))
+                    disp_qty = float(max(1, pkg_qty - 2))
+                    exp_item = (curr_dt + timedelta(days=55 if idx > 1 else 22)).strftime("%Y-%m-%d")
+
+                variant_lbl = get_supply_variant_label(sup_name)
                 cur.execute(
                     """INSERT INTO purchase_invoices
                        (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, remaining_qty, unit_cost_cop, total_cost_cop, expiration_date)
-                       VALUES (?, ?, ?, ?, 'Dulces', ?, ?, ?, ?, ?)""",
-                    (f"FAC-{inv_num}", date_str, loc_name, sup_name, pkg_qty, pkg_qty, base_cost, pkg_qty * base_cost, exp_top),
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (f"FAC-{inv_num}", date_str, loc_name, sup_name, variant_lbl, pkg_qty, pkg_qty, base_cost, pkg_qty * base_cost, exp_item),
                 )
                 inv_num += 1
-                disp_top = float(max(1, pkg_qty - 2))
-                trace_top = consume_bodega_fefo(conn, sup_name, "Dulces", disp_top)
+                trace_item = consume_bodega_fefo(conn, sup_name, variant_lbl, disp_qty)
                 cur.execute(
                     """INSERT INTO dispatch_movements
                        (movement_date, origin, destination, supply_name, drink_variant, dispatched_purchase_qty, source_invoices_trace, status)
-                       VALUES (?, 'Bodega Central', ?, ?, 'Dulces', ?, ?, 'Entregado')""",
-                    (date_str, loc_name, sup_name, disp_top, trace_top),
+                       VALUES (?, 'Bodega Central', ?, ?, ?, ?, ?, 'Entregado')""",
+                    (date_str, loc_name, sup_name, variant_lbl, disp_qty, trace_item),
                 )
 
     # Ventas diarias
@@ -321,14 +346,14 @@ def initialize_database(force_reset: bool = True, db_path: str = DB_PATH) -> Non
         sales_rows,
     )
 
-    # Retiros / Mermas iniciales
+    # Retiros / Mermas iniciales (Dulces, Líquido y Vasos dañados)
     trace_bodega_waste = consume_bodega_fefo(conn, "Sandias", "Dulces", 1.0)
     waste_rows = [
         ("2026-11-05", "Cañaveral", "Gomas", "Dulces", 2.0, 16500, 33000, "Vencimiento"),
         ("2026-11-14", "Cabecera", "Liquido para granizados", "Sin Licor", 0.5, 140000, 70000, "Daño en Punto"),
         ("2026-11-22", "Cuadra Play", "Xballs", "Dulces", 1.5, 22000, 33000, "Vencimiento"),
         ("2026-12-01", "Bodega Central", "Sandias", "Dulces", 1.0, 25000, 25000, f"Daño en Bodega [{trace_bodega_waste}]"),
-        ("2026-12-08", "Cuadra Play", "Liquido para granizados", "Con Licor", 0.25, 200000, 50000, "Daño en Punto"),
+        ("2026-12-08", "Cuadra Play", "Vaso Icopor 16oz", "Vasos", 0.1, 260000, 26000, "Daño en Punto (2 paquetes aplastados)"),
     ]
     cur.executemany(
         """INSERT INTO waste_shrinkage
@@ -339,7 +364,7 @@ def initialize_database(force_reset: bool = True, db_path: str = DB_PATH) -> Non
 
     conn.commit()
     conn.close()
-    print(f"[OK] SQLite database initialized with FEFO tracking at {db_path}")
+    print(f"[OK] SQLite database initialized with FEFO & Foam Cups tracking at {db_path}")
 
 
 if __name__ == "__main__":

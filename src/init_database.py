@@ -226,7 +226,7 @@ def initialize_database(force_reset: bool = True, db_path: str = DB_PATH) -> Non
     # Cantidades de abastecimiento calibradas para cubrir 60 días de ventas y dejar stock positivo real
     topping_purchase_plan = {
         "Gomas": (58, 52),       # Compra 58 bolsas por ciclo, despacha 52 a sede -> ~312 bolsas en 60 días (~51.480 gomas)
-        "Xballs": (48, 42),      # Compra 48 tarros por ciclo, despacha 42 -> ~252 tarros (~10.080 cucharadas)
+        "Xballs": (72, 66),      # Compra 48 tarros por ciclo, despacha 42 -> ~252 tarros (~10.080 cucharadas)
         "Candys": (52, 46),      # Compra 52 paq por ciclo, despacha 46 -> ~276 paq (~8.280 candys)
         "Banderas": (12, 10),    # Compra 12 paq por ciclo, despacha 10 -> ~60 paq (~15.600 banderas)
         "Sandias": (14, 11),     # Compra 14 bolsas por ciclo, despacha 11 -> ~66 bolsas (~6.600 sandías)

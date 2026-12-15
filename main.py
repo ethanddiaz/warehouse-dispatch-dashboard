@@ -1,4 +1,5 @@
 import io
+import math
 import os
 import sqlite3
 from datetime import datetime
@@ -22,7 +23,7 @@ from src.init_database import (
 app = FastAPI(
     title="Warehouse Operations, FEFO Dispatch & Granizados API",
     description="API REST y Dashboard Operativo para Bodega Central y Sedes (Cabecera, Cañaveral, Cuadra Play)",
-    version="2.1.0",
+    version="2.2.0",
 )
 
 
@@ -63,10 +64,14 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
     bodega_df = (
         in_bodega.merge(out_bodega, on=["supply_name", "drink_variant"], how="left")
         .merge(waste_bodega, on=["supply_name", "drink_variant"], how="left")
-        .merge(supplies[["supply_name", "purchase_unit", "min_stock_alert"]], on="supply_name", how="left")
+        .merge(supplies[["supply_name", "purchase_unit", "consumption_unit", "yield_per_purchase_unit", "min_stock_alert"]], on="supply_name", how="left")
         .fillna({"dispatched_qty": 0.0, "wasted_qty": 0.0})
     )
-    bodega_df["stock_actual_bodega"] = bodega_df["stock_actual_bodega"].round(2)
+    bodega_df["purchased_qty"] = bodega_df["purchased_qty"].round(0).astype(int)
+    bodega_df["dispatched_qty"] = bodega_df["dispatched_qty"].round(0).astype(int)
+    bodega_df["wasted_qty"] = bodega_df["wasted_qty"].round(0).astype(int)
+    bodega_df["cajas_cerradas_bodega"] = bodega_df["stock_actual_bodega"].apply(lambda x: max(0, int(math.floor(x + 1e-6))))
+    bodega_df["unidades_exactas_bodega"] = (bodega_df["stock_actual_bodega"] * bodega_df["yield_per_purchase_unit"]).apply(lambda x: max(0, int(round(x))))
 
     # Consumo por ventas en cada punto (Líquido + Dulces + Vasos de Icopor)
     sales_vol = sales.merge(pricing, on=["size_oz", "drink_type"], how="left")
@@ -74,10 +79,9 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
     liq_consumed = (
         sales_vol.groupby(["location_name", "drink_type"], as_index=False)["oz_consumed"]
         .sum()
-        .rename(columns={"location_name": "destination", "drink_type": "drink_variant"})
+        .rename(columns={"location_name": "destination", "drink_type": "drink_variant", "oz_consumed": "units_consumed"})
     )
     liq_consumed["supply_name"] = "Liquido para granizados"
-    liq_consumed["consumed_pkg"] = liq_consumed["oz_consumed"] / SERVED_OZ_PER_BOX
 
     bom_sales = sales.merge(recipes, on="size_oz", how="inner")
     bom_sales["units_consumed"] = bom_sales["units_sold"] * bom_sales["qty_per_drink"]
@@ -86,14 +90,12 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
         .sum()
         .rename(columns={"location_name": "destination"})
     )
-    bom_consumed = bom_consumed.merge(supplies[["supply_name", "yield_per_purchase_unit"]], on="supply_name", how="left")
     bom_consumed["drink_variant"] = bom_consumed["supply_name"].apply(get_supply_variant_label)
-    bom_consumed["consumed_pkg"] = bom_consumed["units_consumed"] / bom_consumed["yield_per_purchase_unit"]
 
     all_consumed = pd.concat(
         [
-            liq_consumed[["destination", "supply_name", "drink_variant", "consumed_pkg"]],
-            bom_consumed[["destination", "supply_name", "drink_variant", "consumed_pkg"]],
+            liq_consumed[["destination", "supply_name", "drink_variant", "units_consumed"]],
+            bom_consumed[["destination", "supply_name", "drink_variant", "units_consumed"]],
         ],
         ignore_index=True,
     )
@@ -112,12 +114,14 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
     points_df = (
         in_points.merge(all_consumed, on=["destination", "supply_name", "drink_variant"], how="left")
         .merge(waste_points, on=["destination", "supply_name", "drink_variant"], how="left")
-        .merge(supplies[["supply_name", "purchase_unit", "min_stock_alert"]], on="supply_name", how="left")
-        .fillna({"consumed_pkg": 0.0, "wasted_pkg": 0.0})
+        .merge(supplies[["supply_name", "purchase_unit", "consumption_unit", "yield_per_purchase_unit", "min_stock_alert"]], on="supply_name", how="left")
+        .fillna({"units_consumed": 0.0, "wasted_pkg": 0.0})
     )
-    points_df["stock_actual_punto"] = (
-        points_df["dispatched_purchase_qty"] - points_df["consumed_pkg"] - points_df["wasted_pkg"]
-    ).round(2)
+
+    points_df["unidades_ingresadas"] = (points_df["dispatched_purchase_qty"] - points_df["wasted_pkg"]) * points_df["yield_per_purchase_unit"]
+    points_df["unidades_disponibles"] = (points_df["unidades_ingresadas"] - points_df["units_consumed"]).apply(lambda x: max(0, int(round(x))))
+    points_df["cajas_enteras_disponibles"] = (points_df["unidades_disponibles"] / points_df["yield_per_purchase_unit"]).apply(lambda x: max(0, int(math.floor(x))))
+    points_df["stock_actual_punto"] = (points_df["unidades_disponibles"] / points_df["yield_per_purchase_unit"]).round(2)
 
     return bodega_df, points_df
 
@@ -129,7 +133,7 @@ class InvoiceCreate(BaseModel):
     buyer_location: str
     supply_name: str
     drink_variant: str = "Dulces"
-    purchase_qty: float = Field(..., gt=0)
+    purchase_qty: int = Field(..., ge=1)
     bag_cost_licor: int = Field(default=50000, ge=40000, le=60000)
     expiration_date: str
 
@@ -139,7 +143,7 @@ class DispatchCreate(BaseModel):
     destination: str
     supply_name: str
     drink_variant: str = "Dulces"
-    dispatched_purchase_qty: float = Field(..., gt=0)
+    dispatched_purchase_qty: int = Field(..., ge=1)
 
 
 class SaleCreate(BaseModel):
@@ -147,7 +151,7 @@ class SaleCreate(BaseModel):
     location_name: str
     size_oz: str
     drink_type: str
-    units_sold: int = Field(..., gt=0)
+    units_sold: int = Field(..., ge=1)
     addon_name: Optional[str] = None
 
 
@@ -156,7 +160,7 @@ class WasteCreate(BaseModel):
     location_name: str
     supply_name: str
     drink_variant: str = "Dulces"
-    removed_purchase_qty: float = Field(..., gt=0)
+    removed_purchase_qty: int = Field(..., ge=1)
     reason: str
 
 
@@ -189,20 +193,20 @@ def get_dashboard_data(location: str = "ALL"):
     }
 
     alerts = []
-    low_bodega = bodega_df[bodega_df["stock_actual_bodega"] <= bodega_df["min_stock_alert"]]
+    low_bodega = bodega_df[bodega_df["cajas_cerradas_bodega"] <= bodega_df["min_stock_alert"]]
     for _, row in low_bodega.iterrows():
         alerts.append({
             "type": "stock",
             "level": "danger",
-            "message": f"Stock Bajo en Bodega Central: {row['supply_name']} ({row['drink_variant']}) — Disponible: {row['stock_actual_bodega']} {row['purchase_unit']}",
+            "message": f"Stock Bajo en Bodega Central: {row['supply_name']} ({row['drink_variant']}) — Disponible: {int(row['cajas_cerradas_bodega'])} cajas/paq ({int(row['unidades_exactas_bodega']):,} {row['consumption_unit']})",
         })
 
-    low_points = points_df[points_df["stock_actual_punto"] <= (points_df["min_stock_alert"] * 0.4)]
+    low_points = points_df[points_df["cajas_enteras_disponibles"] <= 2]
     for _, row in low_points.head(6).iterrows():
         alerts.append({
             "type": "stock",
             "level": "warning",
-            "message": f"Reposición en {row['destination']}: {row['supply_name']} ({row['drink_variant']}) — Saldo: {row['stock_actual_punto']} {row['purchase_unit']}",
+            "message": f"Reposición en {row['destination']}: {row['supply_name']} ({row['drink_variant']}) — Quedan {int(row['cajas_enteras_disponibles'])} cajas/paq ({int(row['unidades_disponibles']):,} {row['consumption_unit']})",
         })
 
     active_lots = invoices_df[invoices_df["remaining_qty"] > 0].copy()
@@ -215,7 +219,7 @@ def get_dashboard_data(location: str = "ALL"):
         alerts.append({
             "type": "expiration",
             "level": "danger" if row["days_to_expire"] < 0 else "warning",
-            "message": f"Lote FEFO {row['invoice_number']} ({row['supply_name']} - {row['remaining_qty']} disp.): {status_lbl} ({row['expiration_date']})",
+            "message": f"Lote FEFO {row['invoice_number']} ({row['supply_name']} - {int(row['remaining_qty'])} disp.): {status_lbl} ({row['expiration_date']})",
         })
 
     size_chart = (
@@ -281,7 +285,7 @@ def create_dispatch(payload: DispatchCreate):
     final_var = get_supply_variant_label(payload.supply_name, payload.drink_variant)
     try:
         fefo_trace = consume_bodega_fefo(
-            conn, payload.supply_name, final_var, payload.dispatched_purchase_qty
+            conn, payload.supply_name, final_var, float(payload.dispatched_purchase_qty)
         )
     except ValueError as exc:
         conn.close()
@@ -302,6 +306,34 @@ def create_dispatch(payload: DispatchCreate):
 @app.post("/api/sales")
 def create_sale(payload: SaleCreate):
     conn = get_connection()
+    _, points_df = compute_inventory_balances(conn)
+    loc_stock = points_df[points_df["destination"] == payload.location_name]
+
+    # 1. Validar stock de líquido en la sede
+    vol_needed = float(payload.size_oz.replace("oz", "")) * payload.units_sold
+    liq_row = loc_stock[(loc_stock["supply_name"] == "Liquido para granizados") & (loc_stock["drink_variant"] == payload.drink_type)]
+    liq_avail = int(liq_row["unidades_disponibles"].sum()) if not liq_row.empty else 0
+    if vol_needed > liq_avail:
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Stock insuficiente en {payload.location_name}: faltan oz de Liquido ({payload.drink_type}). Disponible: {liq_avail} oz, Requerido: {int(vol_needed)} oz.",
+        )
+
+    # 2. Validar stock de vasos de icopor y dulces de la receta en la sede
+    recipes_df = pd.read_sql("SELECT supply_name, qty_per_drink FROM drink_recipes WHERE size_oz = ?", conn, params=(payload.size_oz,))
+    for _, r in recipes_df.iterrows():
+        sup = r["supply_name"]
+        needed = int(math.ceil(r["qty_per_drink"] * payload.units_sold))
+        sup_row = loc_stock[loc_stock["supply_name"] == sup]
+        avail = int(sup_row["unidades_disponibles"].sum()) if not sup_row.empty else 0
+        if needed > avail:
+            conn.close()
+            raise HTTPException(
+                status_code=400,
+                detail=f"No se puede vender en {payload.location_name}: inventario agotado de {sup}. Disponible: {avail} und, Requerido: {needed} und.",
+            )
+
     dt_obj = datetime.strptime(payload.sale_date, "%Y-%m-%d")
     day_names = ["Lunes", "Martes", "Miercoles", "Jueves", "Viernes", "Sabado", "Domingo"]
     day_str = day_names[dt_obj.weekday()]
@@ -357,12 +389,26 @@ def create_waste(payload: WasteCreate):
     if payload.location_name == "Bodega Central":
         try:
             fefo_trace = consume_bodega_fefo(
-                conn, payload.supply_name, final_var, payload.removed_purchase_qty
+                conn, payload.supply_name, final_var, float(payload.removed_purchase_qty)
             )
             reason_text = f"{payload.reason} [FEFO: {fefo_trace}]"
         except ValueError as exc:
             conn.close()
             raise HTTPException(status_code=400, detail=str(exc))
+    else:
+        _, points_df = compute_inventory_balances(conn)
+        pt_row = points_df[
+            (points_df["destination"] == payload.location_name)
+            & (points_df["supply_name"] == payload.supply_name)
+            & (points_df["drink_variant"] == final_var)
+        ]
+        avail_boxes = int(pt_row["cajas_enteras_disponibles"].sum()) if not pt_row.empty else 0
+        if payload.removed_purchase_qty > avail_boxes:
+            conn.close()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Saldo insuficiente en {payload.location_name} para dar de baja {payload.removed_purchase_qty} cajas/paq de {payload.supply_name}. Disponible: {avail_boxes}.",
+            )
 
     total_loss = int(round(payload.removed_purchase_qty * unit_c))
     cur = conn.cursor()
@@ -439,7 +485,6 @@ def serve_frontend():
       --slate-700: #334155;
       --slate-900: #0f172a;
       --rose-600: #e11d48;
-      --rose-50: #fff1f2;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -757,7 +802,7 @@ def serve_frontend():
       <div class="status-pill">
         <span>Motor SQLite</span>
         <span class="status-dot">● Online</span>
-        <div style="margin-top:4px; color:#94a3b8;">3 Sedes · Líquido, Dulces y Vasos</div>
+        <div style="margin-top:4px; color:#94a3b8;">3 Sedes · Stock Exacto Positivo</div>
       </div>
       <a href="/docs" target="_blank" class="docs-link">Explorar API REST (/docs)</a>
     </div>
@@ -863,12 +908,12 @@ def serve_frontend():
       <div id="view-inventory" class="hidden">
         <div class="grid-2">
           <div class="card">
-            <h3 class="section-title">Saldos Vivos en Bodega Central (FEFO)</h3>
-            <p class="section-sub">Cajas y paquetes disponibles (Líquido, Dulces y Vasos Icopor)</p>
+            <h3 class="section-title">Saldos Exactos en Bodega Central (FEFO)</h3>
+            <p class="section-sub">Cajas/paquetes cerrados y total de unidades disponibles</p>
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Insumo</th><th>Categoría</th><th class="text-right">Entradas</th><th class="text-right">Salidas</th><th class="text-right">Disponible</th></tr>
+                  <tr><th>Insumo</th><th>Categoría</th><th class="text-right">Cajas/Paq</th><th class="text-right">Unidades Exactas</th></tr>
                 </thead>
                 <tbody id="bodegaTable"></tbody>
               </table>
@@ -876,12 +921,12 @@ def serve_frontend():
           </div>
 
           <div class="card">
-            <h3 class="section-title">Inventario en Puntos de Venta</h3>
-            <p class="section-sub">Descontando consumo real por recetas BOM (incluye vasos servidos)</p>
+            <h3 class="section-title">Inventario Exacto en Puntos de Venta</h3>
+            <p class="section-sub">Unidades y cajas cerradas disponibles tras descontar ventas BOM</p>
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Sede</th><th>Insumo</th><th>Categoría</th><th class="text-right">Saldo Cajas/Paq</th></tr>
+                  <tr><th>Sede</th><th>Insumo</th><th>Categoría</th><th class="text-right">Cajas/Paq</th><th class="text-right">Unidades Exactas</th></tr>
                 </thead>
                 <tbody id="pointsTable"></tbody>
               </table>
@@ -895,7 +940,7 @@ def serve_frontend():
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Fecha</th><th>Destino</th><th>Insumo</th><th class="text-right">Cant.</th><th>Lotes FEFO Descontados</th></tr>
+                <tr><th>Fecha</th><th>Destino</th><th>Insumo</th><th class="text-right">Cajas/Paq</th><th>Lotes FEFO Descontados</th></tr>
               </thead>
               <tbody id="dispatchTable"></tbody>
             </table>
@@ -908,7 +953,7 @@ def serve_frontend():
         <div class="grid-1-2">
           <div class="card">
             <h3 class="section-title" style="color:#0f766e;">Registrar Venta en Punto</h3>
-            <p class="section-sub">Aplica promo 2x L-M-X y descuenta receta BOM + Vaso Icopor</p>
+            <p class="section-sub">Valida stock en sede, aplica promo 2x L-M-X y descuenta BOM</p>
             <div class="form-grid-2">
               <div class="form-group"><label>Fecha</label><input id="saleDate" type="date" value="2026-12-15" /></div>
               <div class="form-group"><label>Sede</label><select id="saleLoc"><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select></div>
@@ -918,7 +963,7 @@ def serve_frontend():
               <div class="form-group"><label>Variante</label><select id="saleType"><option>Con Licor</option><option>Sin Licor</option></select></div>
             </div>
             <div class="form-grid-2">
-              <div class="form-group"><label>Vasos</label><input id="saleUnits" type="number" value="2" min="1" /></div>
+              <div class="form-group"><label>Vasos</label><input id="saleUnits" type="number" value="2" min="1" step="1" /></div>
               <div class="form-group"><label>Adición Extra</label><select id="saleAddon"><option value="">Ninguna</option><option>3 Gomas Extra</option><option>1 Candy Extra</option><option>1 Bandera Extra</option><option>1 Sandia Extra</option><option>1 Bombon Extra</option><option>1 Cucharada Perlas Extra</option></select></div>
             </div>
             <button onclick="submitSale()" class="btn-primary btn-teal">Confirmar Venta</button>
@@ -967,7 +1012,7 @@ def serve_frontend():
             </div>
             <div class="form-grid-2">
               <div class="form-group"><label>Categoría / Variante</label><select id="invVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option><option>Vasos</option></select></div>
-              <div class="form-group"><label>Cajas / Paquetes</label><input id="invQty" type="number" value="5" min="1" /></div>
+              <div class="form-group"><label>Cajas / Paquetes (Exacto)</label><input id="invQty" type="number" value="5" min="1" step="1" /></div>
             </div>
             <div class="form-grid-2">
               <div class="form-group"><label>Costo Bolsa Licor ($40k–$60k)</label><input id="invBagCost" type="number" value="50000" min="40000" max="60000" step="1000" /></div>
@@ -978,7 +1023,7 @@ def serve_frontend():
 
           <div class="card">
             <h3 class="section-title">Despacho FEFO hacia Punto de Venta</h3>
-            <p class="section-sub">Descuenta automáticamente de los lotes más próximos a vencer</p>
+            <p class="section-sub">Descuenta cajas/paquetes completos de los lotes más próximos a vencer</p>
             <div class="form-grid-2">
               <div class="form-group"><label>Fecha Despacho</label><input id="dispDate" type="date" value="2026-12-15" /></div>
               <div class="form-group"><label>Punto Destino</label><select id="dispDest"><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select></div>
@@ -993,7 +1038,7 @@ def serve_frontend():
             </div>
             <div class="form-grid-2">
               <div class="form-group"><label>Categoría / Variante</label><select id="dispVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option><option>Vasos</option></select></div>
-              <div class="form-group"><label>Cantidad a Enviar</label><input id="dispQty" type="number" value="1" min="0.5" step="0.5" /></div>
+              <div class="form-group"><label>Cajas / Paquetes a Enviar</label><input id="dispQty" type="number" value="2" min="1" step="1" /></div>
             </div>
             <button onclick="submitDispatch()" class="btn-primary btn-navy">Ejecutar Despacho FEFO</button>
           </div>
@@ -1005,7 +1050,7 @@ def serve_frontend():
         <div class="grid-1-2">
           <div class="card">
             <h3 class="section-title" style="color:#e11d48;">Registrar Baja por Vencimiento o Daño</h3>
-            <p class="section-sub">Descuenta inventario y resta el costo de la utilidad neta</p>
+            <p class="section-sub">Descuenta cajas/paquetes enteros y resta el costo de la utilidad</p>
             <div class="form-grid-2">
               <div class="form-group"><label>Fecha</label><input id="wasteDate" type="date" value="2026-12-15" /></div>
               <div class="form-group"><label>Ubicación</label><select id="wasteLoc"><option>Bodega Central</option><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select></div>
@@ -1020,7 +1065,7 @@ def serve_frontend():
             </div>
             <div class="form-grid-2">
               <div class="form-group"><label>Categoría / Variante</label><select id="wasteVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option><option>Vasos</option></select></div>
-              <div class="form-group"><label>Cantidad (Cajas/Paq)</label><input id="wasteQty" type="number" value="0.5" step="0.1" min="0.1" /></div>
+              <div class="form-group"><label>Cajas / Paquetes (Exacto)</label><input id="wasteQty" type="number" value="1" step="1" min="1" /></div>
             </div>
             <div class="form-group"><label>Motivo</label><select id="wasteReason"><option>Vencimiento</option><option>Daño en Bodega</option><option>Daño en Punto</option></select></div>
             <button onclick="submitWaste()" class="btn-primary btn-rose">Confirmar Baja de Inventario</button>
@@ -1032,7 +1077,7 @@ def serve_frontend():
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Fecha</th><th>Ubicación</th><th>Insumo</th><th class="text-right">Cant.</th><th class="text-right">Pérdida</th><th>Motivo</th></tr>
+                  <tr><th>Fecha</th><th>Ubicación</th><th>Insumo</th><th class="text-right">Cajas/Paq</th><th class="text-right">Pérdida</th><th>Motivo</th></tr>
                 </thead>
                 <tbody id="wasteTable"></tbody>
               </table>
@@ -1046,10 +1091,11 @@ def serve_frontend():
   <script>
     let locChart, sizeChart;
     const fmtCOP = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+    const fmtInt = (n) => Math.round(n).toLocaleString('es-CO');
 
     const titles = {
       overview: 'Resumen Ejecutivo & Rentabilidad',
-      inventory: 'Inventario Vivo & Trazabilidad FEFO',
+      inventory: 'Inventario Exacto & Trazabilidad FEFO',
       pos: 'Punto de Venta & Promociones L-M-X',
       warehouse: 'Bodega Central, Facturas & Despachos',
       waste: 'Control de Mermas & Vencimientos'
@@ -1085,7 +1131,7 @@ def serve_frontend():
       document.getElementById('kpiCogs').innerText = fmtCOP(data.kpis.total_cogs_cop);
       document.getElementById('kpiWaste').innerText = fmtCOP(data.kpis.waste_loss_cop);
       document.getElementById('kpiNet').innerText = fmtCOP(data.kpis.net_profit_cop);
-      document.getElementById('kpiDrinks').innerText = data.kpis.total_drinks.toLocaleString('es-CO');
+      document.getElementById('kpiDrinks').innerText = fmtInt(data.kpis.total_drinks);
 
       const marginPct = data.kpis.total_revenue_cop > 0
         ? ((data.kpis.net_profit_cop / data.kpis.total_revenue_cop) * 100).toFixed(1)
@@ -1095,7 +1141,7 @@ def serve_frontend():
       document.getElementById('alertCounter').innerText = `${data.alerts.length} activas`;
       const alertsBox = document.getElementById('alertsBox');
       alertsBox.innerHTML = data.alerts.length === 0
-        ? '<div class="alert-item" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46;grid-column:span 2;">✅ Todo en orden: stock y fechas de vencimiento dentro de parámetros.</div>'
+        ? '<div class="alert-item" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46;grid-column:span 2;">✅ Todo en orden: stock positivo y fechas de vencimiento dentro de parámetros.</div>'
         : data.alerts.map(a => `
             <div class="alert-item ${a.level === 'danger' ? 'alert-danger' : 'alert-warning'}">
               <span>${a.level === 'danger' ? '🔴' : '🟡'}</span>
@@ -1120,9 +1166,8 @@ def serve_frontend():
         <tr>
           <td><b>${r.supply_name}</b></td>
           <td><span class="pill">${r.drink_variant}</span></td>
-          <td class="text-right">${r.purchased_qty}</td>
-          <td class="text-right">${r.dispatched_qty}</td>
-          <td class="text-right" style="font-weight:700;color:${r.stock_actual_bodega <= r.min_stock_alert ? '#e11d48' : '#0f766e'};">${r.stock_actual_bodega}</td>
+          <td class="text-right" style="font-weight:700;color:${r.cajas_cerradas_bodega <= r.min_stock_alert ? '#e11d48' : '#0f766e'};">${fmtInt(r.cajas_cerradas_bodega)}</td>
+          <td class="text-right" style="color:#334155;">${fmtInt(r.unidades_exactas_bodega)} ${r.consumption_unit}</td>
         </tr>
       `).join('');
 
@@ -1131,7 +1176,8 @@ def serve_frontend():
           <td><b>${p.destination}</b></td>
           <td>${p.supply_name}</td>
           <td><span class="pill">${p.drink_variant}</span></td>
-          <td class="text-right" style="font-weight:700;color:#0f766e;">${p.stock_actual_punto}</td>
+          <td class="text-right" style="font-weight:700;color:${p.cajas_enteras_disponibles <= 2 ? '#d97706' : '#0f766e'};">${fmtInt(p.cajas_enteras_disponibles)}</td>
+          <td class="text-right" style="color:#334155;">${fmtInt(p.unidades_disponibles)} ${p.consumption_unit}</td>
         </tr>
       `).join('');
 
@@ -1140,7 +1186,7 @@ def serve_frontend():
           <td>${d.movement_date}</td>
           <td><b>${d.destination}</b></td>
           <td>${d.supply_name} (${d.drink_variant})</td>
-          <td class="text-right"><b>${d.dispatched_purchase_qty}</b></td>
+          <td class="text-right"><b>${fmtInt(d.dispatched_purchase_qty)}</b></td>
           <td style="color:#64748b;font-size:11px;">${d.source_invoices_trace || '-'}</td>
         </tr>
       `).join('');
@@ -1150,7 +1196,7 @@ def serve_frontend():
           <td>${w.waste_date}</td>
           <td><b>${w.location_name}</b></td>
           <td>${w.supply_name} (${w.drink_variant})</td>
-          <td class="text-right">${w.removed_purchase_qty}</td>
+          <td class="text-right">${fmtInt(w.removed_purchase_qty)}</td>
           <td class="text-right" style="font-weight:700;color:#e11d48;">${fmtCOP(w.total_loss_cop)}</td>
           <td style="color:#64748b;font-size:11px;">${w.reason}</td>
         </tr>
@@ -1206,7 +1252,7 @@ def serve_frontend():
         buyer_location: document.getElementById('invBuyer').value,
         supply_name: document.getElementById('invSupply').value,
         drink_variant: document.getElementById('invVar').value,
-        purchase_qty: parseFloat(document.getElementById('invQty').value),
+        purchase_qty: parseInt(document.getElementById('invQty').value),
         bag_cost_licor: parseInt(document.getElementById('invBagCost').value),
         expiration_date: document.getElementById('invExp').value
       };
@@ -1233,7 +1279,7 @@ def serve_frontend():
         destination: document.getElementById('dispDest').value,
         supply_name: document.getElementById('dispSup').value,
         drink_variant: document.getElementById('dispVar').value,
-        dispatched_purchase_qty: parseFloat(document.getElementById('dispQty').value)
+        dispatched_purchase_qty: parseInt(document.getElementById('dispQty').value)
       };
       const res = await fetch('/api/dispatches', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
       await handleApiResponse(res, out => `Despacho FEFO completado (${out.fefo_trace})`);
@@ -1245,7 +1291,7 @@ def serve_frontend():
         location_name: document.getElementById('wasteLoc').value,
         supply_name: document.getElementById('wasteSup').value,
         drink_variant: document.getElementById('wasteVar').value,
-        removed_purchase_qty: parseFloat(document.getElementById('wasteQty').value),
+        removed_purchase_qty: parseInt(document.getElementById('wasteQty').value),
         reason: document.getElementById('wasteReason').value
       };
       const res = await fetch('/api/waste', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });

@@ -16,7 +16,6 @@ SERVED_OZ_PER_BAG = 6.0 * 33.814 * 1.10
 SERVED_OZ_PER_BOX = SERVED_OZ_PER_BAG * 4.0
 
 SUPPLIES_CATALOG = [
-    # (supply_name, category, purchase_unit, consumption_unit, yield_per_purchase_unit, default_purchase_cost_cop, min_stock_alert)
     ("Liquido para granizados", "Base Liquido", "Caja (4 bolsas x 6L)", "oz_servidas", round(SERVED_OZ_PER_BOX, 2), 200000, 15.0),
     ("Gomas", "Topping", "Bolsa Trolli 1kg (~165 und)", "unidades", 165.0, 16500, 8.0),
     ("Xballs", "Topping", "Tarro 1kg (~40 cdas)", "cucharadas", 40.0, 22000, 8.0),
@@ -27,7 +26,6 @@ SUPPLIES_CATALOG = [
 ]
 
 PRICING_CATALOG = [
-    # (size_oz, size_volume_oz, drink_type, regular_unit_price_cop, promo_2x_pair_price_cop)
     ("8oz", 8.0, "Con Licor", 8000, 12000),
     ("12oz", 12.0, "Con Licor", 12000, 18000),
     ("16oz", 16.0, "Con Licor", 16000, 24000),
@@ -42,23 +40,15 @@ PRICING_CATALOG = [
     ("32oz", 32.0, "Sin Licor", 24000, None),
 ]
 
-# Receta exacta por tamaño de vaso
 DRINK_RECIPES = [
-    # 8oz: 1 cda perlas, 2 gomas, 1 bombón
     ("8oz", "Xballs", 1.0), ("8oz", "Gomas", 2.0), ("8oz", "Bombones", 1.0),
-    # 12oz: 1 cda perlas, 3 gomas, 1 bombón
     ("12oz", "Xballs", 1.0), ("12oz", "Gomas", 3.0), ("12oz", "Bombones", 1.0),
-    # 16oz: 1 cda perlas, 4 gomas, 1 candy
     ("16oz", "Xballs", 1.0), ("16oz", "Gomas", 4.0), ("16oz", "Candys", 1.0),
-    # 20oz: 1.5 cdas perlas, 4 gomas, 1 candy, 1 bandera
     ("20oz", "Xballs", 1.5), ("20oz", "Gomas", 4.0), ("20oz", "Candys", 1.0), ("20oz", "Banderas", 1.0),
-    # 24oz: 2 cdas perlas, 5 gomas, 1 candy, 1 bandera, 1 sandía
     ("24oz", "Xballs", 2.0), ("24oz", "Gomas", 5.0), ("24oz", "Candys", 1.0), ("24oz", "Banderas", 1.0), ("24oz", "Sandias", 1.0),
-    # 32oz: 2 cdas perlas, 5 gomas, 1 candy, 1 bandera, 1 sandía
     ("32oz", "Xballs", 2.0), ("32oz", "Gomas", 5.0), ("32oz", "Candys", 1.0), ("32oz", "Banderas", 1.0), ("32oz", "Sandias", 1.0),
 ]
 
-# Precios de adiciones extra al público
 ADDON_PRICES = [
     ("3 Gomas Extra", "Gomas", 3.0, 500),
     ("1 Candy Extra", "Candys", 1.0, 500),
@@ -72,7 +62,6 @@ SPANISH_DAYS = ["Lunes", "Martes", "Miercoles", "Jueves", "Viernes", "Sabado", "
 
 
 def compute_drink_unit_cost(size_oz: str, drink_type: str, avg_bag_cost_licor: float = 50000.0) -> float:
-    """Calcula el costo real de producción de 1 vaso (líquido congelado + toppings de receta)."""
     vol_oz = float(size_oz.replace("oz", ""))
     bag_cost = avg_bag_cost_licor if drink_type == "Con Licor" else avg_bag_cost_licor * 0.70
     cost_per_served_oz = bag_cost / SERVED_OZ_PER_BAG
@@ -96,11 +85,10 @@ def calculate_sale_financials(
     sale_date: datetime,
     addon_name: str | None = None,
 ) -> tuple[int, int, int, int, int]:
-    """Retorna (promo_flag, addon_rev, gross_rev, cogs, net_profit)."""
     price_row = next(r for r in PRICING_CATALOG if r[0] == size_oz and r[2] == drink_type)
     _, _, _, reg_price, promo_pair_price = price_row
 
-    weekday = sale_date.weekday()  # 0=Lunes, 1=Martes, 2=Miercoles
+    weekday = sale_date.weekday()
     is_promo = (drink_type == "Con Licor") and (weekday in (0, 1, 2)) and (units_sold >= 2)
 
     if is_promo and promo_pair_price is not None:
@@ -128,18 +116,62 @@ def calculate_sale_financials(
     return promo_flag, addon_rev, gross_rev, total_cogs, net_profit
 
 
-def initialize_database(force_reset: bool = True) -> None:
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    if force_reset and os.path.exists(DB_PATH):
-        os.remove(DB_PATH)
+def consume_bodega_fefo(
+    conn: sqlite3.Connection,
+    supply_name: str,
+    drink_variant: str,
+    qty_needed: float,
+) -> str:
+    """
+    Descuenta inventario de Bodega Central aplicando FEFO (First Expired, First Out).
+    Lanza ValueError si el stock disponible es insuficiente.
+    """
+    cur = conn.cursor()
+    cur.execute(
+        """SELECT invoice_id, invoice_number, remaining_qty, expiration_date
+           FROM purchase_invoices
+           WHERE supply_name = ? AND drink_variant = ? AND remaining_qty > 0
+           ORDER BY expiration_date ASC, invoice_id ASC""",
+        (supply_name, drink_variant),
+    )
+    batches = cur.fetchall()
+    total_available = round(sum(float(b[2]) for b in batches), 4)
 
-    conn = sqlite3.connect(DB_PATH)
+    if qty_needed > total_available + 1e-6:
+        raise ValueError(
+            f"Stock insuficiente en Bodega Central para {supply_name} ({drink_variant}). "
+            f"Disponible: {total_available:.2f}, Solicitado: {qty_needed:.2f}"
+        )
+
+    to_deduct = float(qty_needed)
+    trace_parts = []
+    for inv_id, inv_num, rem_qty, exp_dt in batches:
+        if to_deduct <= 1e-6:
+            break
+        rem = float(rem_qty)
+        taken = min(rem, to_deduct)
+        new_rem = round(rem - taken, 4)
+        cur.execute(
+            "UPDATE purchase_invoices SET remaining_qty = ? WHERE invoice_id = ?",
+            (new_rem, inv_id),
+        )
+        trace_parts.append(f"{inv_num} ({taken:g}, vto {exp_dt})")
+        to_deduct = round(to_deduct - taken, 4)
+
+    return "; ".join(trace_parts)
+
+
+def initialize_database(force_reset: bool = True, db_path: str = DB_PATH) -> None:
+    os.makedirs(os.path.dirname(db_path), exist_ok=True)
+    if force_reset and os.path.exists(db_path):
+        os.remove(db_path)
+
+    conn = sqlite3.connect(db_path)
     cur = conn.cursor()
 
     with open(SQL_SCHEMA_PATH, "r", encoding="utf-8") as f:
         cur.executescript(f.read())
 
-    # Cuotas mensuales de cajas por sede: Cabecera 110, Cañaveral 109, Cuadra Play 111
     locations = [
         ("Cabecera", 110, "Zona Comercial / Universitaria"),
         ("Cañaveral", 109, "Centro Comercial / Residencial"),
@@ -172,13 +204,11 @@ def initialize_database(force_reset: bool = True) -> None:
 
     rng = np.random.default_rng(42)
     py_rng = random.Random(42)
-    start_date = datetime(2026, 10, 15)  # 60 días (2 meses operativos)
+    start_date = datetime(2026, 10, 15)
 
-    invoices = []
-    dispatches = []
     inv_num = 2001
-
     restock_days = [0, 10, 20, 30, 40, 50]
+
     for idx, day_offset in enumerate(restock_days):
         curr_dt = start_date + timedelta(days=day_offset)
         date_str = curr_dt.strftime("%Y-%m-%d")
@@ -191,46 +221,63 @@ def initialize_database(force_reset: bool = True) -> None:
             bag_cost_licor = int(rng.integers(42, 59)) * 1000
             box_cost_licor = bag_cost_licor * 4
             box_cost_sin_licor = int(round(box_cost_licor * 0.70))
-
             exp_liq = (curr_dt + timedelta(days=40 if idx > 0 else 18)).strftime("%Y-%m-%d")
 
-            invoices.append((
-                f"FAC-{inv_num}", date_str, loc_name, "Liquido para granizados",
-                "Con Licor", licor_boxes, box_cost_licor, licor_boxes * box_cost_licor, exp_liq
-            ))
+            # Factura + Despacho FEFO Con Licor
+            cur.execute(
+                """INSERT INTO purchase_invoices
+                   (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, remaining_qty, unit_cost_cop, total_cost_cop, expiration_date)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (f"FAC-{inv_num}", date_str, loc_name, "Liquido para granizados", "Con Licor", licor_boxes, licor_boxes, box_cost_licor, licor_boxes * box_cost_licor, exp_liq),
+            )
             inv_num += 1
-            dispatches.append((date_str, "Bodega Central", loc_name, "Liquido para granizados", "Con Licor", max(1, licor_boxes - 1), "Entregado"))
+            disp_lic = float(max(1, licor_boxes - 1))
+            trace_lic = consume_bodega_fefo(conn, "Liquido para granizados", "Con Licor", disp_lic)
+            cur.execute(
+                """INSERT INTO dispatch_movements
+                   (movement_date, origin, destination, supply_name, drink_variant, dispatched_purchase_qty, source_invoices_trace, status)
+                   VALUES (?, 'Bodega Central', ?, 'Liquido para granizados', 'Con Licor', ?, ?, 'Entregado')""",
+                (date_str, loc_name, disp_lic, trace_lic),
+            )
 
-            invoices.append((
-                f"FAC-{inv_num}", date_str, loc_name, "Liquido para granizados",
-                "Sin Licor", sin_licor_boxes, box_cost_sin_licor, sin_licor_boxes * box_cost_sin_licor, exp_liq
-            ))
+            # Factura + Despacho FEFO Sin Licor
+            cur.execute(
+                """INSERT INTO purchase_invoices
+                   (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, remaining_qty, unit_cost_cop, total_cost_cop, expiration_date)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (f"FAC-{inv_num}", date_str, loc_name, "Liquido para granizados", "Sin Licor", sin_licor_boxes, sin_licor_boxes, box_cost_sin_licor, sin_licor_boxes * box_cost_sin_licor, exp_liq),
+            )
             inv_num += 1
-            dispatches.append((date_str, "Bodega Central", loc_name, "Liquido para granizados", "Sin Licor", max(1, sin_licor_boxes - 1), "Entregado"))
+            disp_sin = float(max(1, sin_licor_boxes - 1))
+            trace_sin = consume_bodega_fefo(conn, "Liquido para granizados", "Sin Licor", disp_sin)
+            cur.execute(
+                """INSERT INTO dispatch_movements
+                   (movement_date, origin, destination, supply_name, drink_variant, dispatched_purchase_qty, source_invoices_trace, status)
+                   VALUES (?, 'Bodega Central', ?, 'Liquido para granizados', 'Sin Licor', ?, ?, 'Entregado')""",
+                (date_str, loc_name, disp_sin, trace_sin),
+            )
 
+            # Toppings
             for sup_name, _, _, _, _, base_cost, _ in SUPPLIES_CATALOG[1:]:
                 pkg_qty = int(rng.integers(8, 16))
                 exp_top = (curr_dt + timedelta(days=55 if idx > 1 else 22)).strftime("%Y-%m-%d")
-                invoices.append((
-                    f"FAC-{inv_num}", date_str, loc_name, sup_name,
-                    "N/A", pkg_qty, base_cost, pkg_qty * base_cost, exp_top
-                ))
+                cur.execute(
+                    """INSERT INTO purchase_invoices
+                       (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, remaining_qty, unit_cost_cop, total_cost_cop, expiration_date)
+                       VALUES (?, ?, ?, ?, 'N/A', ?, ?, ?, ?, ?)""",
+                    (f"FAC-{inv_num}", date_str, loc_name, sup_name, pkg_qty, pkg_qty, base_cost, pkg_qty * base_cost, exp_top),
+                )
                 inv_num += 1
-                dispatches.append((date_str, "Bodega Central", loc_name, sup_name, "N/A", max(1, pkg_qty - 2), "Entregado"))
+                disp_top = float(max(1, pkg_qty - 2))
+                trace_top = consume_bodega_fefo(conn, sup_name, "N/A", disp_top)
+                cur.execute(
+                    """INSERT INTO dispatch_movements
+                       (movement_date, origin, destination, supply_name, drink_variant, dispatched_purchase_qty, source_invoices_trace, status)
+                       VALUES (?, 'Bodega Central', ?, ?, 'N/A', ?, ?, 'Entregado')""",
+                    (date_str, loc_name, sup_name, disp_top, trace_top),
+                )
 
-    cur.executemany(
-        """INSERT INTO purchase_invoices
-           (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, unit_cost_cop, total_cost_cop, expiration_date)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        invoices,
-    )
-    cur.executemany(
-        """INSERT INTO dispatch_movements
-           (movement_date, origin, destination, supply_name, drink_variant, dispatched_purchase_qty, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        dispatches,
-    )
-
+    # Ventas diarias
     sales_rows = []
     sizes = ["8oz", "12oz", "16oz", "20oz", "24oz", "32oz"]
     size_weights = [0.12, 0.24, 0.30, 0.16, 0.11, 0.07]
@@ -278,11 +325,13 @@ def initialize_database(force_reset: bool = True) -> None:
         sales_rows,
     )
 
+    # Retiros / Mermas iniciales (incluyendo FEFO en Bodega Central)
+    trace_bodega_waste = consume_bodega_fefo(conn, "Sandias", "N/A", 1.0)
     waste_rows = [
         ("2026-11-05", "Cañaveral", "Gomas", "N/A", 2.0, 16500, 33000, "Vencimiento"),
         ("2026-11-14", "Cabecera", "Liquido para granizados", "Sin Licor", 0.5, 140000, 70000, "Daño en Punto"),
         ("2026-11-22", "Cuadra Play", "Xballs", "N/A", 1.5, 22000, 33000, "Vencimiento"),
-        ("2026-12-01", "Bodega Central", "Sandias", "N/A", 1.0, 25000, 25000, "Daño en Bodega"),
+        ("2026-12-01", "Bodega Central", "Sandias", "N/A", 1.0, 25000, 25000, f"Daño en Bodega [{trace_bodega_waste}]"),
         ("2026-12-08", "Cuadra Play", "Liquido para granizados", "Con Licor", 0.25, 200000, 50000, "Daño en Punto"),
     ]
     cur.executemany(
@@ -294,7 +343,7 @@ def initialize_database(force_reset: bool = True) -> None:
 
     conn.commit()
     conn.close()
-    print(f"[OK] SQLite database initialized at {DB_PATH}")
+    print(f"[OK] SQLite database initialized with FEFO tracking at {db_path}")
 
 
 if __name__ == "__main__":

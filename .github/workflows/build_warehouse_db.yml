@@ -9,6 +9,7 @@ on:
       - "tests/**"
       - "main.py"
       - "requirements.txt"
+      - ".github/workflows/**"
 
 permissions:
   contents: write
@@ -29,7 +30,7 @@ jobs:
         run: pytest -v
       - name: Smoke Test FastAPI Endpoints
         run: |
-          python -c "from main import get_dashboard_data, export_excel; data = get_dashboard_data('ALL'); assert 'kpis' in data and data['kpis']['total_revenue_cop'] > 0; resp = export_excel(); assert resp.status_code == 200; print('FastAPI KPIs verified:', data['kpis'])"
+          python -c "import json; from main import get_dashboard_data, export_excel; resp_dash = get_dashboard_data('ALL'); assert resp_dash.status_code == 200; data = json.loads(resp_dash.body); assert 'kpis' in data and data['kpis']['total_revenue_cop'] > 0; resp_xl = export_excel(); assert resp_xl.status_code == 200; print('FastAPI KPIs verified:', data['kpis'])"
       - name: Commit SQLite database
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"

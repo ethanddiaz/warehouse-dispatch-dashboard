@@ -122,10 +122,6 @@ def consume_bodega_fefo(
     drink_variant: str,
     qty_needed: float,
 ) -> str:
-    """
-    Descuenta inventario de Bodega Central aplicando FEFO (First Expired, First Out).
-    Lanza ValueError si el stock disponible es insuficiente.
-    """
     cur = conn.cursor()
     cur.execute(
         """SELECT invoice_id, invoice_number, remaining_qty, expiration_date
@@ -257,23 +253,23 @@ def initialize_database(force_reset: bool = True, db_path: str = DB_PATH) -> Non
                 (date_str, loc_name, disp_sin, trace_sin),
             )
 
-            # Toppings
+            # Toppings / Dulces
             for sup_name, _, _, _, _, base_cost, _ in SUPPLIES_CATALOG[1:]:
                 pkg_qty = int(rng.integers(8, 16))
                 exp_top = (curr_dt + timedelta(days=55 if idx > 1 else 22)).strftime("%Y-%m-%d")
                 cur.execute(
                     """INSERT INTO purchase_invoices
                        (invoice_number, invoice_date, buyer_location, supply_name, drink_variant, purchase_qty, remaining_qty, unit_cost_cop, total_cost_cop, expiration_date)
-                       VALUES (?, ?, ?, ?, 'N/A', ?, ?, ?, ?, ?)""",
+                       VALUES (?, ?, ?, ?, 'Dulces', ?, ?, ?, ?, ?)""",
                     (f"FAC-{inv_num}", date_str, loc_name, sup_name, pkg_qty, pkg_qty, base_cost, pkg_qty * base_cost, exp_top),
                 )
                 inv_num += 1
                 disp_top = float(max(1, pkg_qty - 2))
-                trace_top = consume_bodega_fefo(conn, sup_name, "N/A", disp_top)
+                trace_top = consume_bodega_fefo(conn, sup_name, "Dulces", disp_top)
                 cur.execute(
                     """INSERT INTO dispatch_movements
                        (movement_date, origin, destination, supply_name, drink_variant, dispatched_purchase_qty, source_invoices_trace, status)
-                       VALUES (?, 'Bodega Central', ?, ?, 'N/A', ?, ?, 'Entregado')""",
+                       VALUES (?, 'Bodega Central', ?, ?, 'Dulces', ?, ?, 'Entregado')""",
                     (date_str, loc_name, sup_name, disp_top, trace_top),
                 )
 
@@ -325,13 +321,13 @@ def initialize_database(force_reset: bool = True, db_path: str = DB_PATH) -> Non
         sales_rows,
     )
 
-    # Retiros / Mermas iniciales (incluyendo FEFO en Bodega Central)
-    trace_bodega_waste = consume_bodega_fefo(conn, "Sandias", "N/A", 1.0)
+    # Retiros / Mermas iniciales
+    trace_bodega_waste = consume_bodega_fefo(conn, "Sandias", "Dulces", 1.0)
     waste_rows = [
-        ("2026-11-05", "Cañaveral", "Gomas", "N/A", 2.0, 16500, 33000, "Vencimiento"),
+        ("2026-11-05", "Cañaveral", "Gomas", "Dulces", 2.0, 16500, 33000, "Vencimiento"),
         ("2026-11-14", "Cabecera", "Liquido para granizados", "Sin Licor", 0.5, 140000, 70000, "Daño en Punto"),
-        ("2026-11-22", "Cuadra Play", "Xballs", "N/A", 1.5, 22000, 33000, "Vencimiento"),
-        ("2026-12-01", "Bodega Central", "Sandias", "N/A", 1.0, 25000, 25000, f"Daño en Bodega [{trace_bodega_waste}]"),
+        ("2026-11-22", "Cuadra Play", "Xballs", "Dulces", 1.5, 22000, 33000, "Vencimiento"),
+        ("2026-12-01", "Bodega Central", "Sandias", "Dulces", 1.0, 25000, 25000, f"Daño en Bodega [{trace_bodega_waste}]"),
         ("2026-12-08", "Cuadra Play", "Liquido para granizados", "Con Licor", 0.25, 200000, 50000, "Daño en Punto"),
     ]
     cur.executemany(

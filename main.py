@@ -15,13 +15,14 @@ from src.init_database import (
     SUPPLIES_CATALOG,
     calculate_sale_financials,
     consume_bodega_fefo,
+    get_supply_variant_label,
     initialize_database,
 )
 
 app = FastAPI(
     title="Warehouse Operations, FEFO Dispatch & Granizados API",
     description="API REST y Dashboard Operativo para Bodega Central y Sedes (Cabecera, Cañaveral, Cuadra Play)",
-    version="2.0.0",
+    version="2.1.0",
 )
 
 
@@ -67,7 +68,7 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
     )
     bodega_df["stock_actual_bodega"] = bodega_df["stock_actual_bodega"].round(2)
 
-    # Consumo por ventas en cada punto
+    # Consumo por ventas en cada punto (Líquido + Dulces + Vasos de Icopor)
     sales_vol = sales.merge(pricing, on=["size_oz", "drink_type"], how="left")
     sales_vol["oz_consumed"] = sales_vol["units_sold"] * sales_vol["size_volume_oz"]
     liq_consumed = (
@@ -78,21 +79,21 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
     liq_consumed["supply_name"] = "Liquido para granizados"
     liq_consumed["consumed_pkg"] = liq_consumed["oz_consumed"] / SERVED_OZ_PER_BOX
 
-    top_sales = sales.merge(recipes, on="size_oz", how="inner")
-    top_sales["units_consumed"] = top_sales["units_sold"] * top_sales["qty_per_drink"]
-    top_consumed = (
-        top_sales.groupby(["location_name", "supply_name"], as_index=False)["units_consumed"]
+    bom_sales = sales.merge(recipes, on="size_oz", how="inner")
+    bom_sales["units_consumed"] = bom_sales["units_sold"] * bom_sales["qty_per_drink"]
+    bom_consumed = (
+        bom_sales.groupby(["location_name", "supply_name"], as_index=False)["units_consumed"]
         .sum()
         .rename(columns={"location_name": "destination"})
     )
-    top_consumed = top_consumed.merge(supplies[["supply_name", "yield_per_purchase_unit"]], on="supply_name", how="left")
-    top_consumed["drink_variant"] = "Dulces"
-    top_consumed["consumed_pkg"] = top_consumed["units_consumed"] / top_consumed["yield_per_purchase_unit"]
+    bom_consumed = bom_consumed.merge(supplies[["supply_name", "yield_per_purchase_unit"]], on="supply_name", how="left")
+    bom_consumed["drink_variant"] = bom_consumed["supply_name"].apply(get_supply_variant_label)
+    bom_consumed["consumed_pkg"] = bom_consumed["units_consumed"] / bom_consumed["yield_per_purchase_unit"]
 
     all_consumed = pd.concat(
         [
             liq_consumed[["destination", "supply_name", "drink_variant", "consumed_pkg"]],
-            top_consumed[["destination", "supply_name", "drink_variant", "consumed_pkg"]],
+            bom_consumed[["destination", "supply_name", "drink_variant", "consumed_pkg"]],
         ],
         ignore_index=True,
     )
@@ -137,7 +138,7 @@ class DispatchCreate(BaseModel):
     movement_date: str
     destination: str
     supply_name: str
-    drink_variant: str = "N/A"
+    drink_variant: str = "Dulces"
     dispatched_purchase_qty: float = Field(..., gt=0)
 
 
@@ -154,7 +155,7 @@ class WasteCreate(BaseModel):
     waste_date: str
     location_name: str
     supply_name: str
-    drink_variant: str = "N/A"
+    drink_variant: str = "Dulces"
     removed_purchase_qty: float = Field(..., gt=0)
     reason: str
 
@@ -239,12 +240,11 @@ def get_dashboard_data(location: str = "ALL"):
 @app.post("/api/invoices")
 def create_invoice(payload: InvoiceCreate):
     conn = get_connection()
+    final_var = get_supply_variant_label(payload.supply_name, payload.drink_variant)
     if payload.supply_name == "Liquido para granizados":
-        final_var = "Sin Licor" if payload.drink_variant == "Sin Licor" else "Con Licor"
         bag_price = payload.bag_cost_licor if final_var == "Con Licor" else int(round(payload.bag_cost_licor * 0.70))
         unit_cost = bag_price * 4
     else:
-        final_var = "Dulces"
         match = [s[5] for s in SUPPLIES_CATALOG if s[0] == payload.supply_name]
         if not match:
             conn.close()
@@ -278,7 +278,7 @@ def create_invoice(payload: InvoiceCreate):
 @app.post("/api/dispatches")
 def create_dispatch(payload: DispatchCreate):
     conn = get_connection()
-    final_var = payload.drink_variant if payload.supply_name == "Liquido para granizados" else "Dulces"
+    final_var = get_supply_variant_label(payload.supply_name, payload.drink_variant)
     try:
         fefo_trace = consume_bodega_fefo(
             conn, payload.supply_name, final_var, payload.dispatched_purchase_qty
@@ -343,7 +343,7 @@ def create_sale(payload: SaleCreate):
 @app.post("/api/waste")
 def create_waste(payload: WasteCreate):
     conn = get_connection()
-    final_var = payload.drink_variant if payload.supply_name == "Liquido para granizados" else "N/A"
+    final_var = get_supply_variant_label(payload.supply_name, payload.drink_variant)
     if payload.supply_name == "Liquido para granizados":
         unit_c = 200000 if final_var == "Con Licor" else 140000
     else:
@@ -452,7 +452,6 @@ def serve_frontend():
       line-height: 1.45;
     }
 
-    /* Sidebar */
     .sidebar {
       width: 260px;
       background: linear-gradient(180deg, var(--navy-950) 0%, var(--navy-900) 100%);
@@ -547,7 +546,6 @@ def serve_frontend():
     }
     .docs-link:hover { background: rgba(255,255,255,0.18); }
 
-    /* Main Wrapper */
     .main-shell { flex: 1; display: flex; flex-direction: column; min-width: 0; }
     .topbar {
       background: #fff;
@@ -595,7 +593,6 @@ def serve_frontend():
 
     .workspace { padding: 24px 28px; max-width: 1360px; width: 100%; margin: 0 auto; }
 
-    /* KPI Grid */
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
@@ -629,7 +626,6 @@ def serve_frontend():
       border-radius: 99px;
     }
 
-    /* Grids */
     .grid-2-1 { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 22px; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 22px; }
     .grid-1-2 { display: grid; grid-template-columns: 1fr 2fr; gap: 20px; margin-bottom: 22px; }
@@ -637,7 +633,6 @@ def serve_frontend():
     .section-title { font-size: 14px; font-weight: 700; color: var(--slate-900); margin-bottom: 4px; }
     .section-sub { font-size: 12px; color: var(--slate-500); margin-bottom: 14px; }
 
-    /* Alerts */
     .alerts-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-height: 190px; overflow-y: auto; }
     .alert-item {
       padding: 10px 12px;
@@ -651,13 +646,11 @@ def serve_frontend():
     .alert-danger { background: #fff1f2; border-color: #fecdd3; color: #9f1239; }
     .alert-warning { background: #fffbeb; border-color: #fde68a; color: #92400e; }
 
-    /* Progress Bars */
     .quota-row { margin-bottom: 14px; }
     .quota-header { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 5px; }
     .progress-track { width: 100%; height: 8px; background: var(--slate-100); border-radius: 99px; overflow: hidden; }
     .progress-fill { height: 100%; background: var(--teal-600); border-radius: 99px; }
 
-    /* Forms */
     .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
     .form-group { margin-bottom: 10px; }
     .form-group label { display: block; font-size: 11px; font-weight: 600; color: var(--slate-500); margin-bottom: 4px; }
@@ -681,7 +674,6 @@ def serve_frontend():
     .btn-rose { background: var(--rose-600); }
     .btn-rose:hover { background: #be123c; }
 
-    /* Tables */
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
     th {
@@ -705,7 +697,6 @@ def serve_frontend():
       color: var(--slate-700);
     }
 
-    /* Views & Toast */
     .hidden { display: none !important; }
     .mobile-select { display: none; }
     #toast {
@@ -766,7 +757,7 @@ def serve_frontend():
       <div class="status-pill">
         <span>Motor SQLite</span>
         <span class="status-dot">● Online</span>
-        <div style="margin-top:4px; color:#94a3b8;">3 Sedes · Control FEFO</div>
+        <div style="margin-top:4px; color:#94a3b8;">3 Sedes · Líquido, Dulces y Vasos</div>
       </div>
       <a href="/docs" target="_blank" class="docs-link">Explorar API REST (/docs)</a>
     </div>
@@ -811,7 +802,7 @@ def serve_frontend():
         <div class="card kpi-card">
           <div class="kpi-label">Costo Insumos (COGS)</div>
           <div id="kpiCogs" class="kpi-value">$0</div>
-          <div class="kpi-sub">Líquido + recetas BOM</div>
+          <div class="kpi-sub">Líquido + Dulces + Vasos Icopor</div>
         </div>
         <div class="card kpi-card">
           <div class="kpi-label">Pérdidas Mermas</div>
@@ -873,11 +864,11 @@ def serve_frontend():
         <div class="grid-2">
           <div class="card">
             <h3 class="section-title">Saldos Vivos en Bodega Central (FEFO)</h3>
-            <p class="section-sub">Cajas y paquetes disponibles para despacho</p>
+            <p class="section-sub">Cajas y paquetes disponibles (Líquido, Dulces y Vasos Icopor)</p>
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Insumo</th><th>Variante</th><th class="text-right">Entradas</th><th class="text-right">Salidas</th><th class="text-right">Disponible</th></tr>
+                  <tr><th>Insumo</th><th>Categoría</th><th class="text-right">Entradas</th><th class="text-right">Salidas</th><th class="text-right">Disponible</th></tr>
                 </thead>
                 <tbody id="bodegaTable"></tbody>
               </table>
@@ -886,11 +877,11 @@ def serve_frontend():
 
           <div class="card">
             <h3 class="section-title">Inventario en Puntos de Venta</h3>
-            <p class="section-sub">Descontando consumo real por recetas BOM</p>
+            <p class="section-sub">Descontando consumo real por recetas BOM (incluye vasos servidos)</p>
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Sede</th><th>Insumo</th><th>Variante</th><th class="text-right">Saldo</th></tr>
+                  <tr><th>Sede</th><th>Insumo</th><th>Categoría</th><th class="text-right">Saldo Cajas/Paq</th></tr>
                 </thead>
                 <tbody id="pointsTable"></tbody>
               </table>
@@ -917,7 +908,7 @@ def serve_frontend():
         <div class="grid-1-2">
           <div class="card">
             <h3 class="section-title" style="color:#0f766e;">Registrar Venta en Punto</h3>
-            <p class="section-sub">Aplica promo 2x L-M-X y descuenta receta BOM</p>
+            <p class="section-sub">Aplica promo 2x L-M-X y descuenta receta BOM + Vaso Icopor</p>
             <div class="form-grid-2">
               <div class="form-group"><label>Fecha</label><input id="saleDate" type="date" value="2026-12-15" /></div>
               <div class="form-group"><label>Sede</label><select id="saleLoc"><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select></div>
@@ -939,15 +930,15 @@ def serve_frontend():
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Tamaño</th><th>Con Licor</th><th style="color:#0f766e;">Promo 2x L-M-X</th><th>Sin Licor</th><th>Toppings Incluidos</th></tr>
+                  <tr><th>Tamaño</th><th>Con Licor</th><th style="color:#0f766e;">Promo 2x L-M-X</th><th>Sin Licor</th><th>Insumos BOM Incluidos</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td><b>8 oz</b></td><td>$8.000</td><td style="color:#0f766e;font-weight:700;">$12.000</td><td>$6.000</td><td>1 cda Xballs, 2 Gomas, 1 Bombón</td></tr>
-                  <tr><td><b>12 oz</b></td><td>$12.000</td><td style="color:#0f766e;font-weight:700;">$18.000</td><td>$9.000</td><td>1 cda Xballs, 3 Gomas, 1 Bombón</td></tr>
-                  <tr><td><b>16 oz</b></td><td>$16.000</td><td style="color:#0f766e;font-weight:700;">$24.000</td><td>$12.000</td><td>1 cda Xballs, 4 Gomas, 1 Candy</td></tr>
-                  <tr><td><b>20 oz</b></td><td>$20.000</td><td style="color:#0f766e;font-weight:700;">$30.000</td><td>$15.000</td><td>1.5 cda Xballs, 4 Gomas, 1 Candy, 1 Bandera</td></tr>
-                  <tr><td><b>24 oz</b></td><td>$24.000</td><td style="color:#0f766e;font-weight:700;">$36.000</td><td>$18.000</td><td>2 cda Xballs, 5 Gomas, 1 Candy, 1 Bandera, 1 Sandía</td></tr>
-                  <tr><td><b>32 oz</b></td><td>$32.000</td><td style="color:#0f766e;font-weight:700;">$48.000</td><td>$24.000</td><td>2 cda Xballs, 5 Gomas, 1 Candy, 1 Bandera, 1 Sandía</td></tr>
+                  <tr><td><b>8 oz</b></td><td>$8.000</td><td style="color:#0f766e;font-weight:700;">$12.000</td><td>$6.000</td><td>Vaso Icopor 8oz + 1 cda Xballs, 2 Gomas, 1 Bombón</td></tr>
+                  <tr><td><b>12 oz</b></td><td>$12.000</td><td style="color:#0f766e;font-weight:700;">$18.000</td><td>$9.000</td><td>Vaso Icopor 12oz + 1 cda Xballs, 3 Gomas, 1 Bombón</td></tr>
+                  <tr><td><b>16 oz</b></td><td>$16.000</td><td style="color:#0f766e;font-weight:700;">$24.000</td><td>$12.000</td><td>Vaso Icopor 16oz + 1 cda Xballs, 4 Gomas, 1 Candy</td></tr>
+                  <tr><td><b>20 oz</b></td><td>$20.000</td><td style="color:#0f766e;font-weight:700;">$30.000</td><td>$15.000</td><td>Vaso Icopor 20oz + 1.5 cda Xballs, 4 Gomas, 1 Candy, 1 Bandera</td></tr>
+                  <tr><td><b>24 oz</b></td><td>$24.000</td><td style="color:#0f766e;font-weight:700;">$36.000</td><td>$18.000</td><td>Vaso Icopor 24oz + 2 cda Xballs, 5 Gomas, 1 Candy, 1 Bandera, 1 Sandía</td></tr>
+                  <tr><td><b>32 oz</b></td><td>$32.000</td><td style="color:#0f766e;font-weight:700;">$48.000</td><td>$24.000</td><td>Vaso Icopor 32oz + 2 cda Xballs, 5 Gomas, 1 Candy, 1 Bandera, 1 Sandía</td></tr>
                 </tbody>
               </table>
             </div>
@@ -960,16 +951,23 @@ def serve_frontend():
         <div class="grid-2">
           <div class="card">
             <h3 class="section-title">Ingreso Manual de Factura (Entrada Bodega)</h3>
-            <p class="section-sub">Sin Licor aplica automáticamente 30% menos sobre el costo de bolsa Con Licor</p>
+            <p class="section-sub">Sin Licor aplica 30% menos · Vasos de icopor ingresan por caja (500, 1.000 o 2.000 und)</p>
             <div class="form-group"><label>N° Factura</label><input id="invNum" type="text" placeholder="Ej. FAC-3050" /></div>
             <div class="form-grid-2">
               <div class="form-group"><label>Fecha</label><input id="invDate" type="date" value="2026-12-15" /></div>
               <div class="form-group"><label>Sede Financiadora</label><select id="invBuyer"><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select></div>
             </div>
-            <div class="form-group"><label>Insumo</label><select id="invSupply"><option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option></select></div>
+            <div class="form-group"><label>Insumo</label>
+              <select id="invSupply">
+                <option>Liquido para granizados</option>
+                <option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option>
+                <option>Vaso Icopor 8oz</option><option>Vaso Icopor 12oz</option><option>Vaso Icopor 16oz</option>
+                <option>Vaso Icopor 20oz</option><option>Vaso Icopor 24oz</option><option>Vaso Icopor 32oz</option>
+              </select>
+            </div>
             <div class="form-grid-2">
-              <div class="form-group"><label>Variante</label><select id="invVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option></select></div>
-              <div class="form-group"><label>Cajas / Paquetes</label><input id="invQty" type="number" value="10" min="1" /></div>
+              <div class="form-group"><label>Categoría / Variante</label><select id="invVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option><option>Vasos</option></select></div>
+              <div class="form-group"><label>Cajas / Paquetes</label><input id="invQty" type="number" value="5" min="1" /></div>
             </div>
             <div class="form-grid-2">
               <div class="form-group"><label>Costo Bolsa Licor ($40k–$60k)</label><input id="invBagCost" type="number" value="50000" min="40000" max="60000" step="1000" /></div>
@@ -985,10 +983,17 @@ def serve_frontend():
               <div class="form-group"><label>Fecha Despacho</label><input id="dispDate" type="date" value="2026-12-15" /></div>
               <div class="form-group"><label>Punto Destino</label><select id="dispDest"><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select></div>
             </div>
-            <div class="form-group"><label>Insumo</label><select id="dispSup"><option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option></select></div>
+            <div class="form-group"><label>Insumo</label>
+              <select id="dispSup">
+                <option>Liquido para granizados</option>
+                <option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option>
+                <option>Vaso Icopor 8oz</option><option>Vaso Icopor 12oz</option><option>Vaso Icopor 16oz</option>
+                <option>Vaso Icopor 20oz</option><option>Vaso Icopor 24oz</option><option>Vaso Icopor 32oz</option>
+              </select>
+            </div>
             <div class="form-grid-2">
-              <div class="form-group"><label>Variante</label><select id="dispVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option></select></div>
-              <div class="form-group"><label>Cantidad a Enviar</label><input id="dispQty" type="number" value="2" min="1" /></div>
+              <div class="form-group"><label>Categoría / Variante</label><select id="dispVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option><option>Vasos</option></select></div>
+              <div class="form-group"><label>Cantidad a Enviar</label><input id="dispQty" type="number" value="1" min="0.5" step="0.5" /></div>
             </div>
             <button onclick="submitDispatch()" class="btn-primary btn-navy">Ejecutar Despacho FEFO</button>
           </div>
@@ -1005,10 +1010,17 @@ def serve_frontend():
               <div class="form-group"><label>Fecha</label><input id="wasteDate" type="date" value="2026-12-15" /></div>
               <div class="form-group"><label>Ubicación</label><select id="wasteLoc"><option>Bodega Central</option><option>Cabecera</option><option>Cañaveral</option><option>Cuadra Play</option></select></div>
             </div>
-            <div class="form-group"><label>Insumo</label><select id="wasteSup"><option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option></select></div>
+            <div class="form-group"><label>Insumo</label>
+              <select id="wasteSup">
+                <option>Liquido para granizados</option>
+                <option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option>
+                <option>Vaso Icopor 8oz</option><option>Vaso Icopor 12oz</option><option>Vaso Icopor 16oz</option>
+                <option>Vaso Icopor 20oz</option><option>Vaso Icopor 24oz</option><option>Vaso Icopor 32oz</option>
+              </select>
+            </div>
             <div class="form-grid-2">
-              <div class="form-group"><label>Variante</label><select id="wasteVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option></select></div>
-              <div class="form-group"><label>Cantidad</label><input id="wasteQty" type="number" value="1" step="0.25" min="0.25" /></div>
+              <div class="form-group"><label>Categoría / Variante</label><select id="wasteVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option><option>Vasos</option></select></div>
+              <div class="form-group"><label>Cantidad (Cajas/Paq)</label><input id="wasteQty" type="number" value="0.5" step="0.1" min="0.1" /></div>
             </div>
             <div class="form-group"><label>Motivo</label><select id="wasteReason"><option>Vencimiento</option><option>Daño en Bodega</option><option>Daño en Punto</option></select></div>
             <button onclick="submitWaste()" class="btn-primary btn-rose">Confirmar Baja de Inventario</button>
@@ -1118,7 +1130,7 @@ def serve_frontend():
         <tr>
           <td><b>${p.destination}</b></td>
           <td>${p.supply_name}</td>
-          <td>${p.drink_variant}</td>
+          <td><span class="pill">${p.drink_variant}</span></td>
           <td class="text-right" style="font-weight:700;color:#0f766e;">${p.stock_actual_punto}</td>
         </tr>
       `).join('');
@@ -1199,7 +1211,7 @@ def serve_frontend():
         expiration_date: document.getElementById('invExp').value
       };
       const res = await fetch('/api/invoices', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
-      await handleApiResponse(res, out => `Factura registrada por ${fmtCOP(out.total_cost_cop)} COP`);
+      await handleApiResponse(res, out => `Factura registrada (${out.variant}) por ${fmtCOP(out.total_cost_cop)} COP`);
     }
 
     async function submitSale() {

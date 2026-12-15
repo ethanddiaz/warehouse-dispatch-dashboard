@@ -1,0 +1,40 @@
+name: Build Warehouse SQLite DB & Test FastAPI
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "src/**"
+      - "sql/**"
+      - "main.py"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Initialize SQLite Database
+        run: python src/init_database.py
+      - name: Smoke Test FastAPI Endpoints
+        run: |
+          python -c "from fastapi.testclient import TestClient; from main import app; client = TestClient(app); r = client.get('/api/dashboard'); assert r.status_code == 200, r.text; print('FastAPI KPIs verified:', r.json()['kpis'])"
+      - name: Commit SQLite database
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add data/warehouse_operations.db
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Build warehouse SQLite database"
+            git pull --rebase origin main
+            git push origin main
+          fi

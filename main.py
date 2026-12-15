@@ -86,7 +86,7 @@ def compute_inventory_balances(conn: sqlite3.Connection) -> tuple[pd.DataFrame, 
         .rename(columns={"location_name": "destination"})
     )
     top_consumed = top_consumed.merge(supplies[["supply_name", "yield_per_purchase_unit"]], on="supply_name", how="left")
-    top_consumed["drink_variant"] = "N/A"
+    top_consumed["drink_variant"] = "Dulces"
     top_consumed["consumed_pkg"] = top_consumed["units_consumed"] / top_consumed["yield_per_purchase_unit"]
 
     all_consumed = pd.concat(
@@ -127,7 +127,7 @@ class InvoiceCreate(BaseModel):
     invoice_date: str
     buyer_location: str
     supply_name: str
-    drink_variant: str = "N/A"
+    drink_variant: str = "Dulces"
     purchase_qty: float = Field(..., gt=0)
     bag_cost_licor: int = Field(default=50000, ge=40000, le=60000)
     expiration_date: str
@@ -244,7 +244,7 @@ def create_invoice(payload: InvoiceCreate):
         bag_price = payload.bag_cost_licor if final_var == "Con Licor" else int(round(payload.bag_cost_licor * 0.70))
         unit_cost = bag_price * 4
     else:
-        final_var = "N/A"
+        final_var = "Dulces"
         match = [s[5] for s in SUPPLIES_CATALOG if s[0] == payload.supply_name]
         if not match:
             conn.close()
@@ -278,7 +278,7 @@ def create_invoice(payload: InvoiceCreate):
 @app.post("/api/dispatches")
 def create_dispatch(payload: DispatchCreate):
     conn = get_connection()
-    final_var = payload.drink_variant if payload.supply_name == "Liquido para granizados" else "N/A"
+    final_var = payload.drink_variant if payload.supply_name == "Liquido para granizados" else "Dulces"
     try:
         fefo_trace = consume_bodega_fefo(
             conn, payload.supply_name, final_var, payload.dispatched_purchase_qty
@@ -968,7 +968,7 @@ def serve_frontend():
             </div>
             <div class="form-group"><label>Insumo</label><select id="invSupply"><option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option></select></div>
             <div class="form-grid-2">
-              <div class="form-group"><label>Variante</label><select id="invVar"><option>Con Licor</option><option>Sin Licor</option><option>N/A</option></select></div>
+              <div class="form-group"><label>Variante</label><select id="invVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option></select></div>
               <div class="form-group"><label>Cajas / Paquetes</label><input id="invQty" type="number" value="10" min="1" /></div>
             </div>
             <div class="form-grid-2">
@@ -987,7 +987,7 @@ def serve_frontend():
             </div>
             <div class="form-group"><label>Insumo</label><select id="dispSup"><option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option></select></div>
             <div class="form-grid-2">
-              <div class="form-group"><label>Variante</label><select id="dispVar"><option>Con Licor</option><option>Sin Licor</option><option>N/A</option></select></div>
+              <div class="form-group"><label>Variante</label><select id="dispVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option></select></div>
               <div class="form-group"><label>Cantidad a Enviar</label><input id="dispQty" type="number" value="2" min="1" /></div>
             </div>
             <button onclick="submitDispatch()" class="btn-primary btn-navy">Ejecutar Despacho FEFO</button>
@@ -1007,7 +1007,7 @@ def serve_frontend():
             </div>
             <div class="form-group"><label>Insumo</label><select id="wasteSup"><option>Liquido para granizados</option><option>Gomas</option><option>Xballs</option><option>Candys</option><option>Banderas</option><option>Sandias</option><option>Bombones</option></select></div>
             <div class="form-grid-2">
-              <div class="form-group"><label>Variante</label><select id="wasteVar"><option>Con Licor</option><option>Sin Licor</option><option>N/A</option></select></div>
+              <div class="form-group"><label>Variante</label><select id="wasteVar"><option>Con Licor</option><option>Sin Licor</option><option>Dulces</option></select></div>
               <div class="form-group"><label>Cantidad</label><input id="wasteQty" type="number" value="1" step="0.25" min="0.25" /></div>
             </div>
             <div class="form-group"><label>Motivo</label><select id="wasteReason"><option>Vencimiento</option><option>Daño en Bodega</option><option>Daño en Punto</option></select></div>
